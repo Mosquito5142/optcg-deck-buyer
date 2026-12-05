@@ -56,7 +56,16 @@
       || list.find((c) => c.card_image_id === code)
       || list.find((c) => c.card_image)
       || list[0];
-    return { name: base.card_name || code, rarity: base.rarity || '', image: base.card_image || '' };
+    const rawCost = base.card_cost;
+    const cost = rawCost !== null && rawCost !== undefined && rawCost !== '' && Number.isFinite(Number(rawCost))
+      ? Number(rawCost) : null;
+    return {
+      name: base.card_name || code,
+      rarity: base.rarity || '',
+      image: base.card_image || '',
+      type: base.card_type || '',
+      cost,
+    };
   }
 
   // แปลงไฟล์ deck list รูปแบบ "4xOP01-016" ต่อบรรทัด เป็น [{ code, qty }]; บรรทัดที่อ่านไม่ได้ส่งกลับใน skipped

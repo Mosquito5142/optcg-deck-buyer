@@ -16,10 +16,11 @@
       price: '',
       note: '',
       preset: 'portrait',
+      sort: 'input',
       theme: 'dark',
       showCode: false,
       items: [], // [{ code, qty }]
-      cards: {}, // { [code]: { name, rarity, image } }
+      cards: {}, // { [code]: { name, rarity, image, type, cost } }
     };
   }
 
@@ -97,7 +98,7 @@
 
   async function fetchCardInfo(code) {
     const cur = draft.cards[code];
-    if (cur && cur.name && cur.image) return;
+    if (cur && cur.name && cur.image && cur.type !== undefined) return;
     if (fetched.has(code)) return;
     fetched.add(code);
     try {
@@ -111,6 +112,18 @@
     } catch (_) { /* ใช้รหัสการ์ดไปก่อน */ }
   }
 
+  function sortedItems() {
+    return window.SellShot.sortCards(draft.items, draft.cards, draft.sort);
+  }
+
+  function cardMeta(code) {
+    const c = draft.cards[code];
+    if (!c) return code;
+    if (c.type === 'Leader') return `${code} · Leader`;
+    if (typeof c.cost === 'number') return `${code} · Cost ${c.cost}`;
+    return code;
+  }
+
   function buildShotOptions() {
     return {
       title: draft.title,
@@ -119,7 +132,7 @@
       preset: draft.preset,
       theme: draft.theme,
       showCode: draft.showCode,
-      cards: draft.items.map((i) => ({
+      cards: sortedItems().map((i) => ({
         code: i.code,
         name: cardName(i.code),
         qty: i.qty,
@@ -136,11 +149,11 @@
       el.innerHTML = '<div class="empty"><b>ยังไม่มีการ์ด</b>พิมพ์รหัสด้านบน วางเด็ค หรือดึงจากหน้าซื้อเด็ค</div>';
       return;
     }
-    el.innerHTML = draft.items.map((i) => `<div class="sell-card" data-code="${esc(i.code)}">
+    el.innerHTML = sortedItems().map((i) => `<div class="sell-card" data-code="${esc(i.code)}">
       ${art(i.code)}
       <div class="sell-card-info">
         <div class="nm" title="${esc(cardName(i.code))}">${esc(cardName(i.code))}</div>
-        <div class="cd">${esc(i.code)}</div>
+        <div class="cd">${esc(cardMeta(i.code))}</div>
       </div>
       <div class="sell-card-ctrl">
         <button type="button" class="btn ghost" data-act="dec" aria-label="ลดจำนวน">−</button>
@@ -253,6 +266,7 @@
     $('#sell-price').value = draft.price;
     $('#sell-note').value = draft.note;
     $('#sell-preset').value = draft.preset;
+    $('#sell-sort').value = draft.sort || 'input';
     $('#sell-theme').value = draft.theme;
     $('#sell-show-code').checked = !!draft.showCode;
   }
@@ -277,6 +291,13 @@
       });
     }
     $('#sell-preset').addEventListener('change', (e) => { draft.preset = e.target.value; saveDraft(); schedulePreview(); });
+    $('#sell-sort').addEventListener('change', (e) => {
+      draft.sort = e.target.value;
+      saveDraft();
+      renderCards();
+      schedulePreview();
+      if (draft.sort.startsWith('cost')) draft.items.forEach((i) => fetchCardInfo(i.code));
+    });
     $('#sell-theme').addEventListener('change', (e) => { draft.theme = e.target.value; saveDraft(); schedulePreview(); });
     $('#sell-show-code').addEventListener('change', (e) => { draft.showCode = e.target.checked; saveDraft(); schedulePreview(); });
 
@@ -373,7 +394,7 @@
     $('#sell-clear').addEventListener('click', () => {
       if (draft.items.length === 0 && !draft.title && !draft.price && !draft.note) return;
       if (!confirm('ล้างรายการการ์ดและข้อความในหน้าขายทั้งหมด?')) return;
-      draft = { ...defaultDraft(), preset: draft.preset, theme: draft.theme, showCode: draft.showCode, cards: draft.cards };
+      draft = { ...defaultDraft(), preset: draft.preset, sort: draft.sort, theme: draft.theme, showCode: draft.showCode, cards: draft.cards };
       saveDraft();
       syncInputs();
       renderCards();

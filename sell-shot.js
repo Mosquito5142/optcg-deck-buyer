@@ -40,6 +40,67 @@
     },
   };
 
+  const SET_ORDER = { OP: 0, EB: 1, PRB: 2, ST: 3, P: 4 };
+  const TYPE_ORDER = { Leader: 0, Character: 1, Event: 2, Stage: 3 };
+
+  function parseCodeParts(code) {
+    const m = String(code || '').toUpperCase().match(/^([A-Z]+)(\d*)-(\d+)(.*)$/);
+    if (!m) return { prefix: String(code || ''), prefixRank: 99, setNum: 0, cardNum: 0, tail: '' };
+    return {
+      prefix: m[1],
+      prefixRank: Object.prototype.hasOwnProperty.call(SET_ORDER, m[1]) ? SET_ORDER[m[1]] : 50,
+      setNum: m[2] ? Number(m[2]) : 0,
+      cardNum: Number(m[3]) || 0,
+      tail: m[4] || '',
+    };
+  }
+
+  function compareCode(a, b) {
+    const pa = parseCodeParts(a);
+    const pb = parseCodeParts(b);
+    if (pa.prefixRank !== pb.prefixRank) return pa.prefixRank - pb.prefixRank;
+    if (pa.prefix !== pb.prefix) return pa.prefix.localeCompare(pb.prefix);
+    if (pa.setNum !== pb.setNum) return pa.setNum - pb.setNum;
+    if (pa.cardNum !== pb.cardNum) return pa.cardNum - pb.cardNum;
+    return pa.tail.localeCompare(pb.tail);
+  }
+
+  // เรียงรายการการ์ดสำหรับหน้าขาย: 'input' (ตามที่ใส่) | 'cost' (Leader → Cost น้อย→มาก) | 'cost-desc' (Leader → Cost มาก→น้อย) | 'set' (ตามชุด OP/รหัส)
+  function sortCards(items, cardsMap = {}, mode = 'input') {
+    const list = [...(items || [])];
+    if (mode === 'input' || !mode) return list;
+    if (mode === 'set') {
+      return list.sort((a, b) => compareCode(a.code, b.code));
+    }
+    const desc = mode === 'cost-desc';
+    const costRank = (code) => {
+      const info = cardsMap[code] || {};
+      if (info.type === 'Leader') return -1;
+      if (typeof info.cost === 'number' && Number.isFinite(info.cost)) return info.cost;
+      return 999;
+    };
+    const typeRank = (code) => {
+      const info = cardsMap[code] || {};
+      return Object.prototype.hasOwnProperty.call(TYPE_ORDER, info.type) ? TYPE_ORDER[info.type] : 9;
+    };
+    return list.sort((a, b) => {
+      const ca = costRank(a.code);
+      const cb = costRank(b.code);
+      if (ca !== cb) {
+        // Leader ขึ้นก่อนเสมอ, ใบที่ยังไม่รู้ Cost อยู่ท้ายสุดเสมอ
+        if (ca === -1) return -1;
+        if (cb === -1) return 1;
+        if (ca === 999) return 1;
+        if (cb === 999) return -1;
+        return desc ? cb - ca : ca - cb;
+      }
+      const ta = typeRank(a.code);
+      const tb = typeRank(b.code);
+      if (ta !== tb) return ta - tb;
+      return compareCode(a.code, b.code);
+    });
+  }
+
   // คำนวณจำนวนคอลัมน์/แถวและขนาดการ์ดที่ใหญ่ที่สุดภายในพื้นที่ที่กำหนด (ฟังก์ชันบริสุทธิ์ เทสได้)
   function computeGrid({ count, areaW, areaH, fixedHeight, gap = 12, labelH = 0 }) {
     if (count <= 0) {
@@ -297,7 +358,7 @@
     return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   }
 
-  const api = { PRESETS, computeGrid, renderCanvas, renderBlob };
+  const api = { PRESETS, computeGrid, sortCards, compareCode, renderCanvas, renderBlob };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SellShot = api;
 })(typeof window !== 'undefined' ? window : globalThis);
