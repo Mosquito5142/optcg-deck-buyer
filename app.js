@@ -1210,6 +1210,29 @@
   bindBoxes();
   bindDialogs();
   bindPaste();
+  const picker = window.CardPicker.create({
+    getItems: () => currentDeck().items,
+    onAdd: (card) => {
+      const deck = currentDeck();
+      const code = window.Cards.normalizeCode(card.code);
+      const qty = Math.max(1, Math.floor(Number(card.qty) || 1));
+      if (card.name) {
+        state.cards[code] = {
+          name: card.name,
+          rarity: card.rarity || '',
+          image: card.image || '',
+          type: card.type || '',
+          cost: card.cost ?? null,
+        };
+      }
+      const item = deck.items.find((i) => i.code === code);
+      if (item) item.qty += qty;
+      else deck.items.push({ code, qty });
+      save(); renderAll();
+      toast(`เพิ่ม ${card.name || code} ×${qty} เข้า "${deck.name}"`);
+    },
+  });
+  $('#btn-pick').addEventListener('click', () => picker.open());
   $('#btn-shot').addEventListener('click', exportShot);
   bindPlan();
   bindMerge();

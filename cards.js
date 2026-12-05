@@ -68,16 +68,36 @@
     };
   }
 
-  // แปลงไฟล์ deck list รูปแบบ "4xOP01-016" ต่อบรรทัด เป็น [{ code, qty }]; บรรทัดที่อ่านไม่ได้ส่งกลับใน skipped
+  // แปลงข้อความ deck list หลายรูปแบบเป็น [{ code, qty }]; บรรทัดที่อ่านไม่ได้ส่งกลับใน skipped
+  // รองรับ: "4xOP01-016", "4 OP01-016", "OP01-016 x4", "OP01-016 ×4", "OP01-016 (4)"
   function parseDeckList(text) {
     const items = [];
     const skipped = [];
+    const push = (code, qty) => {
+      const c = normalizeCode(code);
+      const q = Number(qty);
+      const existing = items.find((i) => i.code === c);
+      if (existing) existing.qty += q;
+      else items.push({ code: c, qty: q });
+    };
     for (const raw of String(text || '').split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) continue;
-      const m = line.match(/^(\d+)\s*x\s*([A-Za-z0-9-]+)$/i);
-      if (!m || Number(m[1]) < 1) { skipped.push(line); continue; }
-      items.push({ code: normalizeCode(m[2]), qty: Number(m[1]) });
+      let m = line.match(/^(\d+)\s*[x×]\s*([A-Za-z0-9]+-[A-Za-z0-9]+)$/i)
+        || line.match(/^(\d+)\s+([A-Za-z]{1,4}\d*-\d+[A-Za-z0-9]*)$/i);
+      if (m) {
+        if (Number(m[1]) < 1) { skipped.push(line); continue; }
+        push(m[2], m[1]);
+        continue;
+      }
+      m = line.match(/^([A-Za-z]{1,4}\d*-\d+[A-Za-z0-9]*)\s*(?:[x×]\s*(\d+)|\(\s*(\d+)\s*\))$/i);
+      if (m) {
+        const q = Number(m[2] || m[3]);
+        if (q < 1) { skipped.push(line); continue; }
+        push(m[1], q);
+        continue;
+      }
+      skipped.push(line);
     }
     return { items, skipped };
   }

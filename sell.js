@@ -403,6 +403,24 @@
 
     $('#sell-download').addEventListener('click', downloadImage);
     $('#sell-copy').addEventListener('click', copyImage);
+
+    const picker = window.CardPicker.create({
+      getItems: () => draft.items,
+      onAdd: (card) => {
+        if (card.name) {
+          draft.cards[card.code] = {
+            name: card.name,
+            rarity: card.rarity || '',
+            image: card.image || '',
+            type: card.type || '',
+            cost: card.cost ?? null,
+          };
+        }
+        addItems([{ code: card.code, qty: card.qty || 1 }]);
+        toast(`เพิ่ม ${card.name || card.code} ×${card.qty || 1}`);
+      },
+    });
+    $('#sell-pick-btn').addEventListener('click', () => picker.open());
   }
 
   // ---------- init ----------

@@ -43,6 +43,7 @@
           <input id="add-code" placeholder="รหัส เช่น OP05-119" autocomplete="off" required aria-label="รหัสการ์ด">
           <input id="add-qty" type="number" min="1" max="50" value="4" aria-label="จำนวน">
           <button type="submit" class="btn primary">เพิ่ม</button>
+          <button type="button" id="btn-pick" class="btn desk-only" title="ค้นหาการ์ดด้วยชื่อ/สี/เผ่า หรือให้แนะนำเข้าเด็ค">ค้นหาการ์ด</button>
           <label class="btn ghost desk-only">.deck<input type="file" id="file-deck" accept=".deck,text/plain" hidden></label>
           <button type="button" id="btn-paste" class="btn ghost desk-only">วางเด็ค</button>
           <button type="button" id="btn-shot" class="btn ghost desk-only" title="ส่งออกรูปการ์ดที่ยังขาด">ส่งออกรูป</button>
@@ -95,6 +96,7 @@
       <button type="button" class="btn" data-proxy="deck-merge">ดูรวมหลายเด็ค (เชื่อมสด)</button>
       <button type="button" class="btn" data-proxy="deck-rename">เปลี่ยนชื่อเด็ค</button>
       <button type="button" class="btn" data-proxy="file-deck">นำเข้าไฟล์ .deck</button>
+      <button type="button" class="btn" data-proxy="btn-pick">ค้นหา / แนะนำการ์ดเข้าเด็ค</button>
       <button type="button" class="btn" data-proxy="btn-paste">วางเด็ค</button>
       <button type="button" class="btn" data-proxy="btn-plan">เทียบราคา (หาแผนซื้อที่ถูกที่สุด)</button>
       <button type="button" class="btn" data-proxy="btn-shot">ส่งออกรูปการ์ดที่ยังขาด</button>
@@ -205,6 +207,8 @@
   <script src="plan.js"></script>
   <script src="view.js"></script>
   <script src="cards.js"></script>
+  <script src="catalog.js"></script>
+  <script src="picker.js"></script>
   <script src="shot.js"></script>
   <script src="cloud.js"></script>
   <script src="sellers.js"></script>

@@ -494,6 +494,43 @@ a.btn { text-decoration: none; }
   .sell-page .file-actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
 }
 
+/* ---------- หน้าต่างค้นหา / แนะนำการ์ด (picker.js) ---------- */
+.picker-dlg { width: min(860px, calc(100vw - 24px)); max-height: 88vh; display: flex; flex-direction: column; padding: 16px; }
+.picker-dlg:not([open]) { display: none; }
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.picker-head h3 { margin: 0; }
+.picker-search { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
+.picker-search input { width: 100%; }
+.picker-colors { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.picker-chip { min-height: 30px; padding: 0 10px; font-size: 12px; gap: 6px; }
+.color-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.picker-meta {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 13px; margin-bottom: 10px;
+}
+.picker-archs { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.picker-arch { cursor: pointer; }
+.picker-arch:hover { border-color: var(--accent); color: var(--text); }
+.picker-grid {
+  flex: 1; min-height: 200px; overflow-y: auto;
+  display: grid; gap: 12px 10px; padding: 2px 4px 8px 0;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+}
+.picker-card { position: relative; display: flex; flex-direction: column; }
+.picker-actions {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px;
+}
+.picker-actions .btn { min-height: 28px; padding: 0 6px; font-size: 12px; font-weight: 700; }
+.picker-cap { margin-top: 4px; }
+.picker-cap .nm { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-cap .cd { font-size: 10px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+.picker-cap .src-tag { display: inline-block; margin-top: 2px; }
+
+@media (max-width: 859px) {
+  .picker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 6px; }
+  .picker-search { grid-template-columns: 1fr; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

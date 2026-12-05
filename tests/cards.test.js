@@ -58,6 +58,17 @@ test('ข้อความว่างได้รายการว่าง',
   assert.deepEqual(parseDeckList(''), { items: [], skipped: [] });
 });
 
+test('รองรับรูปแบบข้อความหลายแบบจากเว็บจัดเด็คและโพสต์ Facebook', () => {
+  const { items, skipped } = parseDeckList('4 OP01-016\nOP05-098 x1\nEB05-028 ×2\nOP09-056 (4)\n');
+  assert.deepEqual(items, [
+    { code: 'OP01-016', qty: 4 },
+    { code: 'OP05-098', qty: 1 },
+    { code: 'EB05-028', qty: 2 },
+    { code: 'OP09-056', qty: 4 },
+  ]);
+  assert.deepEqual(skipped, []);
+});
+
 test('รายการรูปที่ติดมากับเว็บตรงกับไฟล์จริงใน card-art/ ทุกใบ', () => {
   const dir = path.join(__dirname, '..', 'card-art');
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).map((f) => f.slice(0, -4)).sort();
