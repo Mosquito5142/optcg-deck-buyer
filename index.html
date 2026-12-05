@@ -13,6 +13,7 @@
     <div class="deck-picker">
       <select id="deck-select" aria-label="เลือกเด็ค"></select>
       <button type="button" id="deck-new" class="btn desk-only" title="เด็คใหม่">+ เด็ค</button>
+      <button type="button" id="deck-merge" class="btn ghost desk-only" title="รวมหลายเด็คเพื่อรับซื้อพร้อมกัน">รวมเด็ค</button>
       <button type="button" id="deck-rename" class="btn ghost desk-only" title="เปลี่ยนชื่อเด็ค">ชื่อ</button>
       <button type="button" id="deck-delete" class="btn ghost desk-only" title="ลบเด็ค">ลบ</button>
       <button type="button" id="btn-menu" class="btn ghost mobile-only" aria-label="เมนู">⋯<i class="cloud-dot corner" data-state="idle"></i></button>
@@ -90,6 +91,7 @@
     <h3>เมนู</h3>
     <div class="menu-list">
       <button type="button" class="btn" data-proxy="deck-new">+ เด็คใหม่</button>
+      <button type="button" class="btn" data-proxy="deck-merge">รวมเด็ค (รับซื้อพร้อมกัน)</button>
       <button type="button" class="btn" data-proxy="deck-rename">เปลี่ยนชื่อเด็ค</button>
       <button type="button" class="btn" data-proxy="file-deck">นำเข้าไฟล์ .deck</button>
       <button type="button" class="btn" data-proxy="btn-paste">วางเด็ค</button>
@@ -148,6 +150,29 @@
     </form>
   </dialog>
 
+  <dialog id="merge-dlg" class="paste-dlg merge-dlg">
+    <form method="dialog" id="merge-form">
+      <h3>รวมเด็ค (รับซื้อพร้อมกัน)</h3>
+      <p class="muted">เลือกตั้งแต่ 2 เด็คขึ้นไป ระบบจะสร้างเด็ครวมใหม่ให้ (เด็คเดิมยังอยู่ครบ)
+        เพื่อลากการ์ดเข้ากล่องคนขายคนเดียวกัน เทียบราคา และส่งออกรูปทีเดียว</p>
+      <div class="merge-list" id="merge-list"></div>
+      <div class="merge-modes">
+        <label class="merge-mode"><input type="radio" name="merge-mode" value="missing" checked>
+          <span><b>เฉพาะใบที่ยังขาด</b><small>เอาเฉพาะใบที่ยังไม่ครบของแต่ละเด็คมารวมหาคนขายต่อในหน้าเดียว</small></span></label>
+        <label class="merge-mode"><input type="radio" name="merge-mode" value="all">
+          <span><b>ทั้งหมด (การ์ด + คนขาย + รายการเดิม)</b><small>รวมทุกใบและกล่องคนขายเดิม คนขายชื่อเดียวกันจะรวมเป็นกล่องเดียว</small></span></label>
+      </div>
+      <label class="merge-name-wrap">ชื่อเด็ครวม
+        <input id="merge-name" placeholder="เช่น Enel + ลูฟี่คุก" autocomplete="off">
+      </label>
+      <p class="muted" id="merge-preview"></p>
+      <div class="row end">
+        <button type="button" id="merge-cancel" class="btn ghost">ยกเลิก</button>
+        <button type="submit" id="merge-submit" class="btn primary" disabled>สร้างเด็ครวม</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="plan-dlg" class="paste-dlg plan-dlg">
     <h3>เทียบราคา: แผนซื้อที่ถูกที่สุด</h3>
     <p class="muted">คิดจากการ์ดที่ยังขาด กับกล่องที่เป็น "ข้อเสนอ" รวมค่าส่งแล้ว
@@ -179,6 +204,7 @@
 
   <script src="buy.js"></script>
   <script src="plan.js"></script>
+  <script src="merge.js"></script>
   <script src="cards.js"></script>
   <script src="shot.js"></script>
   <script src="cloud.js"></script>

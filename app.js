@@ -197,8 +197,9 @@
     $('#deck-grid').innerHTML = s.remaining.map((r) => {
       const hasBuys = deck.purchases.some((p) => p.code === r.code);
       const c = state.cards[r.code] || {};
+      const srcs = deck.sources && Array.isArray(deck.sources[r.code]) ? deck.sources[r.code] : [];
       return `<div class="tile ${r.left === 0 ? 'done' : ''}"
-          draggable="true" data-code="${esc(r.code)}" tabindex="0" title="${esc(cardName(r.code))}">
+          draggable="true" data-code="${esc(r.code)}" tabindex="0" title="${esc(cardName(r.code))}${srcs.length ? ` (${esc(srcs.join(' + '))})` : ''}">
         ${art(r.code)}
         <span class="ribbon ${r.left === 0 ? 'ok' : ''}">${r.left === 0 ? '✓ ครบ' : `เหลือ ${r.left}`}</span>
         ${r.over ? `<span class="ribbon over">เกิน ${r.over}</span>` : ''}
@@ -206,6 +207,7 @@
         <span class="badge-qty">×${r.need}</span>
         <button type="button" class="rm" data-action="rm-item" aria-label="ลบการ์ดออกจากเด็ค" ${hasBuys ? 'disabled' : ''}>✕</button>
         <div class="tile-cap"><span class="nm">${esc(cardName(r.code))}</span><span class="cd">${esc(r.code)}${c.rarity ? ` ${esc(c.rarity)}` : ''}</span></div>
+        ${srcs.length ? `<div class="tile-tags">${srcs.map((t) => `<span class="src-tag">${esc(t)}</span>`).join('')}</div>` : ''}
       </div>`;
     }).join('');
   }
@@ -383,7 +385,8 @@
 
   function openPreview(code) {
     setImage($('#preview-img'), code);
-    $('#preview-cap').textContent = `${cardName(code)} · ${code}`;
+    const srcs = currentDeck().sources && currentDeck().sources[code];
+    $('#preview-cap').textContent = `${cardName(code)} · ${code}${srcs && srcs.length ? ` · ${srcs.join(' + ')}` : ''}`;
     $('#preview').showModal();
   }
 
@@ -400,6 +403,7 @@
       state.currentDeckId = d.id;
       save(); renderAll();
     });
+    $('#deck-merge').addEventListener('click', openMergeDialog);
     $('#deck-rename').addEventListener('click', () => {
       const deck = currentDeck();
       const name = prompt('ชื่อเด็ค', deck.name);
@@ -1014,6 +1018,89 @@
     reader.readAsText(file);
   }
 
+  // ---------- merge decks ----------
+
+  function selectedMergeDecks() {
+    const ids = new Set([...$('#merge-list').querySelectorAll('input[type="checkbox"]:checked')].map((el) => el.value));
+    return state.decks.filter((d) => ids.has(d.id));
+  }
+
+  function mergeMode() {
+    const checked = $('#merge-form').querySelector('input[name="merge-mode"]:checked');
+    return checked ? checked.value : 'missing';
+  }
+
+  function updateMergePreview() {
+    const picked = selectedMergeDecks();
+    const mode = mergeMode();
+    const submit = $('#merge-submit');
+    const preview = $('#merge-preview');
+    $('#merge-name').placeholder = picked.length ? picked.map((d) => d.name).join(' + ') : 'เช่น Enel + ลูฟี่คุก';
+    if (picked.length < 2) {
+      preview.textContent = 'เลือกอย่างน้อย 2 เด็ค';
+      submit.disabled = true;
+      return;
+    }
+    const merged = window.Merge.mergeDecks(picked, { mode, uid });
+    const qty = merged.items.reduce((a, i) => a + i.qty, 0);
+    if (qty === 0) {
+      preview.textContent = 'เด็คที่เลือกไม่มีการ์ดที่ยังขาดแล้ว ลองเปลี่ยนเป็น "ทั้งหมด"';
+      submit.disabled = true;
+      return;
+    }
+    const sellerInfo = mode === 'all' && merged.sellers.length ? ` · ${merged.sellers.length} คนขาย` : '';
+    preview.textContent = `จะได้ ${qty} ใบ · ${merged.items.length} แบบ${sellerInfo} (เด็คเดิมยังอยู่ครบ)`;
+    submit.disabled = false;
+  }
+
+  function openMergeDialog() {
+    if (state.decks.length < 2) {
+      toast('ต้องมีอย่างน้อย 2 เด็คก่อนจึงจะรวมได้');
+      return;
+    }
+    const curId = currentDeck().id;
+    $('#merge-list').innerHTML = state.decks.map((d) => {
+      const total = d.items.reduce((a, i) => a + i.qty, 0);
+      const missing = window.Merge.missingItems(d).reduce((a, i) => a + i.qty, 0);
+      const sub = total === 0 ? 'ยังไม่มีการ์ด' : missing === 0 ? `ครบแล้ว (${total} ใบ)` : `ขาด ${missing} / ${total} ใบ`;
+      return `<label class="merge-item">
+        <input type="checkbox" value="${esc(d.id)}" ${d.id === curId ? 'checked' : ''}>
+        <span><b>${esc(d.name)}</b><small>${esc(sub)}</small></span>
+      </label>`;
+    }).join('');
+    $('#merge-name').value = '';
+    const defaultRadio = $('#merge-form').querySelector('input[name="merge-mode"][value="missing"]');
+    if (defaultRadio) defaultRadio.checked = true;
+    updateMergePreview();
+    $('#merge-dlg').showModal();
+  }
+
+  function bindMerge() {
+    const dlg = $('#merge-dlg');
+    $('#merge-list').addEventListener('change', updateMergePreview);
+    $('#merge-form').addEventListener('change', (e) => {
+      if (e.target.name === 'merge-mode') updateMergePreview();
+    });
+    $('#merge-cancel').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    $('#merge-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const picked = selectedMergeDecks();
+      if (picked.length < 2) return;
+      const merged = window.Merge.mergeDecks(picked, {
+        name: $('#merge-name').value,
+        mode: mergeMode(),
+        uid,
+      });
+      if (!merged || merged.items.length === 0) return;
+      state.decks.push(merged);
+      state.currentDeckId = merged.id;
+      dlg.close();
+      save(); renderAll();
+      toast(`สร้างเด็ครวม "${merged.name}" แล้ว`);
+    });
+  }
+
   // ---------- init ----------
 
   try { if (localStorage.getItem(THEME_KEY) === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) { /* ใช้ธีมมืด */ }
@@ -1027,6 +1114,7 @@
   bindPaste();
   $('#btn-shot').addEventListener('click', exportShot);
   bindPlan();
+  bindMerge();
   bindMobile();
   showMobileTab('deck');
   narrow.addEventListener('change', renderAll);
