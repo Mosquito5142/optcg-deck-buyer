@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ขายเด็ค — OPTCG Deck Buyer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="sell-page">
+  <header class="topbar">
+    <div class="brand">ขายเด็ค</div>
+    <div class="deck-picker">
+      <a href="index.html" class="btn ghost">← หน้าซื้อเด็ค</a>
+      <select id="sell-from-deck" aria-label="ดึงการ์ดจากเด็คที่บันทึกไว้">
+        <option value="">ดึงจากหน้าซื้อเด็ค…</option>
+      </select>
+    </div>
+
+    <div class="file-actions" style="margin-left:auto">
+      <button type="button" id="sell-clear" class="btn ghost">ล้างทั้งหมด</button>
+      <button type="button" id="btn-theme" class="btn ghost" title="สลับธีม" aria-label="สลับธีม">◐</button>
+      <button type="button" id="sell-copy" class="btn">คัดลอกรูป</button>
+      <button type="button" id="sell-download" class="btn primary">ส่งออกรูป FB</button>
+    </div>
+  </header>
+
+  <main class="sell-workspace">
+    <section class="pane sell-editor" id="sell-editor">
+      <div class="sell-section">
+        <h3>ข้อมูลบนรูปโพสต์ขาย</h3>
+        <div class="sell-fields">
+          <label class="span-2">หัวข้อ / ชื่อเด็ค
+            <input id="sell-title" placeholder="เช่น ขายเด็ค Enel พร้อมเล่น" autocomplete="off">
+          </label>
+          <label>ราคา (ไม่บังคับ)
+            <input id="sell-price" placeholder="เช่น 1,500 ฿" autocomplete="off">
+          </label>
+          <label>ขนาดรูป Facebook
+            <select id="sell-preset">
+              <option value="portrait">Facebook แนวตั้ง (1080×1350) — แนะนำ</option>
+              <option value="square">Facebook สี่เหลี่ยม (1080×1080)</option>
+              <option value="landscape">Facebook แนวนอน (1200×630)</option>
+              <option value="auto">ขยายความสูงอัตโนมัติ (1200×สูงตามการ์ด)</option>
+            </select>
+          </label>
+          <label class="span-2">รายละเอียด / ช่องทางติดต่อ (แถบล่าง)
+            <input id="sell-note" placeholder="เช่น สภาพสวย 99% · รวมซอง · Flash +50 · ทักแชตได้เลย" autocomplete="off">
+          </label>
+        </div>
+        <div class="sell-opts">
+          <label>ธีมรูป
+            <select id="sell-theme">
+              <option value="dark">มืด (Dark)</option>
+              <option value="light">สว่าง (Light)</option>
+            </select>
+          </label>
+          <label class="sell-check">
+            <input type="checkbox" id="sell-show-code">
+            <span>แสดงรหัสใต้การ์ด</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="sell-section">
+        <div class="sell-sec-head">
+          <h3>การ์ดที่จะขาย <span class="count" id="sell-count"></span></h3>
+          <div class="row-actions">
+            <label class="btn ghost">.deck<input type="file" id="sell-file" accept=".deck,text/plain" hidden></label>
+            <button type="button" id="sell-paste-btn" class="btn ghost">วางเด็ค / แปะการ์ด</button>
+          </div>
+        </div>
+        <form class="add-form" id="sell-add">
+          <input id="sell-code" placeholder="รหัส เช่น OP05-119" autocomplete="off" required aria-label="รหัสการ์ด">
+          <input id="sell-qty" type="number" min="1" max="99" value="4" aria-label="จำนวน">
+          <button type="submit" class="btn primary">เพิ่ม</button>
+        </form>
+        <p class="hint">เพิ่มการ์ดกี่ใบก็ได้ · ลากไฟล์ .deck มาวางตรงนี้ หรือกด "วางเด็ค / แปะการ์ด" (รองรับ 4xOP01-016 และ HTML จาก oplaytcg)</p>
+        <div class="sell-cards" id="sell-cards"></div>
+      </div>
+    </section>
+
+    <aside class="pane sell-preview-pane">
+      <div class="sell-preview-head">
+        <h2>ตัวอย่างรูปที่จะโพสต์ <span class="count" id="sell-dim"></span></h2>
+        <span class="muted" id="sell-status"></span>
+      </div>
+      <div class="sell-preview-stage" id="sell-stage">
+        <div class="empty"><b>ยังไม่มีการ์ด</b>เพิ่มหรือวางรายการการ์ดทางซ้ายเพื่อดูตัวอย่างรูป Facebook</div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="sell-paste-dlg" class="paste-dlg">
+    <form method="dialog" id="sell-paste-form">
+      <h3>วางเด็ค / แปะการ์ด</h3>
+      <p class="muted">วางข้อความแบบ <code>4xOP01-016</code> บรรทัดละใบ หรือ HTML ของหน้าเด็คจาก oplaytcg.com (ใส่กี่ใบก็ได้)</p>
+      <textarea id="sell-paste-text" rows="10" spellcheck="false" placeholder="1xOP05-098&#10;4xOP05-100&#10;…"></textarea>
+      <p class="muted" id="sell-paste-preview"></p>
+      <div class="row end">
+        <button type="button" id="sell-paste-cancel" class="btn ghost">ยกเลิก</button>
+        <button type="submit" class="btn primary">เพิ่มเข้าหน้าขาย</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="cards.js"></script>
+  <script src="sell-shot.js"></script>
+  <script src="sell.js"></script>
+</body>
+</html>
