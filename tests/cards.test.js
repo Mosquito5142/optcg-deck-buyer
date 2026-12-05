@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseDeckList, parseOplayHtml, parseDeckInput } = require('../cards.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const { parseDeckList, parseOplayHtml, parseDeckInput, hasBundledImage, bundledImage, BUNDLED_CARDS } = require('../cards.js');
 
 // โครงเดียวกับหน้า deck-builder ของ oplaytcg.com (ตัดคลาสออก)
 const pile = (label, src) => `<div data-deck-pile="" data-sel="off" tabindex="0" role="group" aria-label="${label}" class="x">
@@ -54,4 +56,14 @@ test('บรรทัดที่อ่านไม่ได้ถูกข้�
 
 test('ข้อความว่างได้รายการว่าง', () => {
   assert.deepEqual(parseDeckList(''), { items: [], skipped: [] });
+});
+
+test('รายการรูปที่ติดมากับเว็บตรงกับไฟล์จริงใน card-art/ ทุกใบ', () => {
+  const dir = path.join(__dirname, '..', 'card-art');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).map((f) => f.slice(0, -4)).sort();
+  assert.deepEqual([...BUNDLED_CARDS].sort(), files);
+  assert.equal(hasBundledImage('p-084'), true);
+  assert.equal(bundledImage('p-084'), 'card-art/P-084.jpg');
+  assert.equal(hasBundledImage('OP01-016'), false);
+  assert.equal(bundledImage('OP01-016'), null);
 });

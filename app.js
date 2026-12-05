@@ -74,10 +74,11 @@
   const hasGameFolder = location.protocol === 'file:'
     || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
-  // ลำดับรูปที่ลองใช้: รูปจากเกมในเครื่องก่อน (ถ้ามี) แล้วค่อยรูปจาก optcgapi
+  // ลำดับรูปที่ลองใช้: รูปจากเกมในเครื่องก่อน (ถ้ามี) → รูปจาก optcgapi → รูปที่ติดมากับเว็บ (ใบที่ optcgapi ไม่มี)
   function imageSources(code) {
     const api = state.cards[code] && state.cards[code].image;
-    return [hasGameFolder && window.Cards.gameImage(code), api].filter(Boolean);
+    const bundled = window.Cards.bundledImage(code);
+    return [hasGameFolder && window.Cards.gameImage(code), api, bundled].filter(Boolean);
   }
 
   // <img onerror>: ลองรูปถัดไป ถ้าหมดแล้วเอารูปออกเพื่อให้เห็นชื่อการ์ดแทน
@@ -255,17 +256,34 @@
 
   // ---------- card lookup ----------
 
-  async function fetchCardInfo(code) {
-    if (state.cards[code] && state.cards[code].name) return;
+  const fetchedCards = new Set();
+
+  async function fetchCardInfo(code, { silent = false } = {}) {
+    const cur = state.cards[code];
+    if (cur && cur.name && cur.image) return;
+    if (fetchedCards.has(code)) return;
+    fetchedCards.add(code);
     try {
       const info = await window.Cards.lookupCard(code);
-      if (info) state.cards[code] = info;
-      else toast(`ไม่พบ ${code} ใน optcgapi`);
+      if (info) {
+        const changed = !cur || cur.name !== info.name || cur.rarity !== info.rarity || cur.image !== info.image;
+        if (!changed) return;
+        state.cards[code] = info;
+      } else {
+        if (!silent && !window.Cards.hasBundledImage(code)) toast(`ไม่พบ ${code} ใน optcgapi`);
+        return;
+      }
     } catch (_) {
-      toast('ดึงข้อมูลการ์ดไม่ได้ ลองใหม่ภายหลัง');
+      if (!silent) toast('ดึงข้อมูลการ์ดไม่ได้ ลองใหม่ภายหลัง');
+      return;
     }
     save();
     scheduleRender();
+  }
+
+  function refreshMissingCards() {
+    const codes = new Set(state.decks.flatMap((d) => d.items.map((i) => i.code)));
+    codes.forEach((code) => fetchCardInfo(code, { silent: true }));
   }
 
   // ข้อมูลการ์ดหลายใบมาถึงติดกัน: รวมให้วาดหน้าใหม่ครั้งเดียวต่อเฟรม รูปจะได้ไม่กระพริบ
@@ -743,10 +761,11 @@
   // ---------- ส่งออกรูปการ์ดที่ยังขาด ----------
 
   // รูปสำหรับวาดลงภาพส่งออก ต้องมาจากโดเมนเดียวกัน (รูปจาก optcgapi ตรง ๆ วาดไม่ได้เพราะไม่มี CORS):
-  // รูปจากเกมในเครื่อง (start.bat) → /api/img บนเว็บ (ดึงจาก optcgapi ฝั่งเซิร์ฟเวอร์) → ลองตรง ๆ เผื่อได้
+  // รูปจากเกมในเครื่อง (start.bat) → รูปที่ติดมากับเว็บ (ถ้ามี) → /api/img บนเว็บ (ดึงจาก optcgapi ฝั่งเซิร์ฟเวอร์) → ลองตรง ๆ เผื่อได้
   function shotSources(code) {
+    const bundled = window.Cards.bundledImage(code);
     const proxy = location.protocol === 'file:' ? null : `/api/img?code=${encodeURIComponent(code)}`;
-    return [hasGameFolder && window.Cards.gameImage(code), proxy, state.cards[code] && state.cards[code].image].filter(Boolean);
+    return [hasGameFolder && window.Cards.gameImage(code), bundled, proxy, state.cards[code] && state.cards[code].image].filter(Boolean);
   }
 
   async function exportShot() {
@@ -951,6 +970,7 @@
         state = next;
         saveLocal();
         renderAll();
+        refreshMissingCards();
         return changed;
       },
       // เซิร์ฟเวอร์ยังเป็นลิสต์คนขายกลาง และเวอร์ชันตรงกับเครื่องนี้ → บันทึกชุดที่ย้ายแล้วทับได้
@@ -1014,7 +1034,6 @@
   // เก็บรูปแบบคนขายต่อเด็คไว้ในเครื่องก่อนซิงก์ ยังไม่ markDirty ที่นี่ กันทับข้อมูลที่ใหม่กว่าบนเซิร์ฟเวอร์
   if (loaded.changed) saveLocal();
   initSave();
-  // ดึงชื่อ/รูปของการ์ดที่ยังไม่มีข้อมูล
-  const codes = new Set(state.decks.flatMap((d) => d.items.map((i) => i.code)));
-  codes.forEach((code) => fetchCardInfo(code));
+  // ดึงชื่อ/รูปของการ์ดที่ยังไม่มีข้อมูลหรือยังไม่มีรูป
+  refreshMissingCards();
 })();
