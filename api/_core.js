@@ -64,21 +64,25 @@ function readState(result) {
   return { data: row[0].value, editedAt: cell(row[1]), updatedAt: cell(row[2]) };
 }
 
-// คนขายแบบเก่าอยู่ที่ราก คนขายแบบใหม่แยกในแต่ละเด็ค นับตามแบบที่ไฟล์นั้นใช้
+// คนขายแบบเก่าอยู่ที่ราก คนขายแบบใหม่แยกในแต่ละเด็ค (+ กล่องร่วมใน shared) นับตามแบบที่ไฟล์นั้นใช้
 function countSellers(data) {
   const decks = data.decks || [];
+  const shared = data.shared && Array.isArray(data.shared.sellers) ? data.shared.sellers.length : 0;
   if (decks.some((d) => d && Array.isArray(d.sellers))) {
-    return decks.reduce((a, d) => a + (d && Array.isArray(d.sellers) ? d.sellers.length : 0), 0);
+    return decks.reduce((a, d) => a + (d && Array.isArray(d.sellers) ? d.sellers.length : 0), 0) + shared;
   }
-  return (data.sellers || []).length;
+  return (data.sellers || []).length + shared;
 }
 
 function summarize(data) {
   const decks = data.decks || [];
+  const sharedPlaced = data.shared && Array.isArray(data.shared.purchases)
+    ? data.shared.purchases.reduce((b, p) => b + (Number(p.qty) || 0), 0)
+    : 0;
   return {
     decks: decks.length,
     cards: decks.reduce((a, d) => a + d.items.reduce((b, i) => b + (Number(i.qty) || 0), 0), 0),
-    placed: decks.reduce((a, d) => a + d.purchases.reduce((b, p) => b + (Number(p.qty) || 0), 0), 0),
+    placed: decks.reduce((a, d) => a + d.purchases.reduce((b, p) => b + (Number(p.qty) || 0), 0), 0) + sharedPlaced,
     sellers: countSellers(data),
   };
 }

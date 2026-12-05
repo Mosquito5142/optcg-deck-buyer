@@ -4,6 +4,7 @@
 
   const STORAGE_KEY = 'optcg-deck-buyer.v2';
   const THEME_KEY = 'optcg-deck-buyer.theme';
+  const VIEW_KEY = 'optcg-deck-buyer.view';
   const $ = (sel, el = document) => el.querySelector(sel);
   const narrow = window.matchMedia('(max-width: 859px)');
 
@@ -41,10 +42,38 @@
 
   const loaded = load();
   let state = loaded.state;
-  let pending = null;      // { sellerId, code } ระหว่างกรอกจำนวนและราคา
+  let pending = null;      // { sellerId, code, lump, offer, targetDeckId } ระหว่างกรอกจำนวนและราคา
   let sheetCode = null;    // การ์ดที่แตะไว้ในแผ่นเลือกคนขาย (จอแคบ)
+  let viewDeckIds = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(VIEW_KEY));
+      return Array.isArray(saved) && saved.length > 1 ? saved : null;
+    } catch (_) { return null; }
+  })();
 
   let cloud = null;        // ตัวซิงก์ข้ามเครื่อง (สร้างตอน init)
+
+  function saveView() {
+    try {
+      if (viewDeckIds && viewDeckIds.length > 1) localStorage.setItem(VIEW_KEY, JSON.stringify(viewDeckIds));
+      else localStorage.removeItem(VIEW_KEY);
+    } catch (_) { /* ไม่จำมุมมองก็ได้ */ }
+  }
+
+  function activeDeckIds() {
+    const valid = new Set(state.decks.map((d) => d.id));
+    if (Array.isArray(viewDeckIds)) {
+      const kept = viewDeckIds.filter((id) => valid.has(id));
+      if (kept.length > 1) return kept;
+      viewDeckIds = null;
+      saveView();
+    }
+    return [currentDeck().id];
+  }
+
+  function isCombined() {
+    return activeDeckIds().length > 1;
+  }
 
   // บันทึกในเบราว์เซอร์อย่างเดียว (ใช้กับสิ่งที่ไม่ต้องซิงก์ เช่นเด็คที่เปิดอยู่ และข้อมูลที่เพิ่งรับมาจากคลาวด์)
   function saveLocal() {
@@ -89,33 +118,29 @@
     img.src = rest[0];
   };
 
-  // ราคารวมของกล่องอยู่ที่เด็ค (sellerTotals) คนขายคนละเด็คเป็นคนละรายการ ไม่ใช้ชื่อ/ค่าส่งร่วมกัน
+  // ราคารวมของกล่องอยู่ที่เจ้าของกล่อง (deck หรือ state.shared)
   function sellerTotal(sellerId) {
-    const t = (currentDeck().sellerTotals || {})[sellerId];
+    const found = window.View.findBoxContainer(state, sellerId);
+    const t = found && (found.container.sellerTotals || {})[sellerId];
     return typeof t === 'number' ? t : null;
   }
 
-  // กล่องที่ยังเป็น "ข้อเสนอ" (ยังไม่ได้ตกลงซื้อ) เก็บต่อเด็ค · กล่องเก่าที่ไม่มีค่านี้ถือว่าซื้อแล้ว
+  // กล่องที่ยังเป็น "ข้อเสนอ" (ยังไม่ได้ตกลงซื้อ) เก็บที่เจ้าของกล่อง · กล่องเก่าที่ไม่มีค่านี้ถือว่าซื้อแล้ว
   function isOffer(sellerId) {
-    return !!(currentDeck().offers || {})[sellerId];
+    const found = window.View.findBoxContainer(state, sellerId);
+    return !!(found && (found.container.offers || {})[sellerId]);
   }
 
   function setOffer(sellerId, offer) {
-    const deck = currentDeck();
-    deck.offers = deck.offers || {};
-    if (offer) deck.offers[sellerId] = true;
-    else delete deck.offers[sellerId];
-  }
-
-  function sellersForDeck() {
-    return deckSellers().map((s) => {
-      const total = sellerTotal(s.id);
-      return { ...s, ...(total === null ? {} : { total }), offer: isOffer(s.id) };
-    });
+    const found = window.View.findBoxContainer(state, sellerId);
+    if (!found) return;
+    found.container.offers = found.container.offers || {};
+    if (offer) found.container.offers[sellerId] = true;
+    else delete found.container.offers[sellerId];
   }
 
   function summary() {
-    return window.Buy.deckSummary(currentDeck(), sellersForDeck());
+    return window.View.summarizeView(state, activeDeckIds());
   }
 
   // ---------- helpers ----------
@@ -170,8 +195,16 @@
 
   function renderTopbar(s) {
     const deck = currentDeck();
-    $('#deck-select').innerHTML = state.decks.map((d) =>
-      `<option value="${d.id}" ${d.id === deck.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
+    const combined = s.isCombined;
+    const combinedLabel = `🔗 รวม ${s.activeDecks.map((d) => d.name).join(' + ')}`;
+    $('#deck-select').innerHTML = (combined ? `<option value="__combined__" selected>${esc(combinedLabel)}</option>` : '')
+      + state.decks.map((d) =>
+        `<option value="${d.id}" ${!combined && d.id === deck.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
+    const mergeBtn = $('#deck-merge');
+    mergeBtn.textContent = combined ? `ดูรวม (${s.activeDecks.length})` : 'ดูรวม';
+    mergeBtn.classList.toggle('active', combined);
+    $('#deck-rename').disabled = combined;
+    $('#deck-delete').disabled = combined;
     $('#stat-card').textContent = baht(s.cardCost);
     $('#stat-ship').textContent = baht(s.shippingCost);
     $('#stat-total').textContent = baht(s.total);
@@ -181,13 +214,18 @@
     wrap.classList.toggle('complete', s.remaining.length > 0 && s.missingCount === 0);
   }
 
+  function hasPurchasesForCode(s, code) {
+    return s.sellers.some((b) => b.lines.some((p) => p.code === code));
+  }
+
   function renderDeck(s) {
-    const deck = currentDeck();
-    const total = deck.items.reduce((a, i) => a + i.qty, 0);
-    $('#deck-count').textContent = total ? `${total} ใบ · ${deck.items.length} แบบ` : '';
-    $('#pick-hint').textContent = narrow.matches
-      ? 'แตะการ์ดเพื่อเลือกว่าได้จากใคร · กดค้างเพื่อดูรูปใหญ่'
-      : 'ลากการ์ดไปวางในกล่องคนขาย · คลิกการ์ดเพื่อดูรูปใหญ่ · ลากไฟล์ .deck มาวางที่นี่เพื่อนำเข้า';
+    const total = s.remaining.reduce((a, r) => a + r.need, 0);
+    $('#deck-count').textContent = total ? `${total} ใบ · ${s.remaining.length} แบบ` : '';
+    $('#pick-hint').textContent = s.isCombined
+      ? `มุมมองรวมสด: ${s.activeDecks.map((d) => d.name).join(' + ')} · ลากการ์ดเข้ากล่องเดียวกันได้ทันที ข้อมูลเชื่อมกับเด็คหลักอัตโนมัติ`
+      : narrow.matches
+        ? 'แตะการ์ดเพื่อเลือกว่าได้จากใคร · กดค้างเพื่อดูรูปใหญ่'
+        : 'ลากการ์ดไปวางในกล่องคนขาย · คลิกการ์ดเพื่อดูรูปใหญ่ · ลากไฟล์ .deck มาวางที่นี่เพื่อนำเข้า';
 
     if (s.remaining.length === 0) {
       $('#deck-grid').innerHTML = `<div class="empty"><b>ยังไม่มีการ์ดในเด็ค</b>
@@ -195,9 +233,9 @@
       return;
     }
     $('#deck-grid').innerHTML = s.remaining.map((r) => {
-      const hasBuys = deck.purchases.some((p) => p.code === r.code);
+      const hasBuys = hasPurchasesForCode(s, r.code);
       const c = state.cards[r.code] || {};
-      const srcs = deck.sources && Array.isArray(deck.sources[r.code]) ? deck.sources[r.code] : [];
+      const srcs = s.isCombined ? r.decks.map((d) => d.deckName) : [];
       return `<div class="tile ${r.left === 0 ? 'done' : ''}"
           draggable="true" data-code="${esc(r.code)}" tabindex="0" title="${esc(cardName(r.code))}${srcs.length ? ` (${esc(srcs.join(' + '))})` : ''}">
         ${art(r.code)}
@@ -205,7 +243,7 @@
         ${r.over ? `<span class="ribbon over">เกิน ${r.over}</span>` : ''}
         ${r.offers && r.left ? `<span class="offer-badge" title="มีข้อเสนอจาก ${r.offers} คน">ข้อเสนอ ${r.offers}</span>` : ''}
         <span class="badge-qty">×${r.need}</span>
-        <button type="button" class="rm" data-action="rm-item" aria-label="ลบการ์ดออกจากเด็ค" ${hasBuys ? 'disabled' : ''}>✕</button>
+        <button type="button" class="rm" data-action="rm-item" aria-label="ลบการ์ดออกจากเด็ค" ${hasBuys || (s.isCombined && r.decks.length > 1) ? 'disabled' : ''}>✕</button>
         <div class="tile-cap"><span class="nm">${esc(cardName(r.code))}</span><span class="cd">${esc(r.code)}${c.rarity ? ` ${esc(c.rarity)}` : ''}</span></div>
         ${srcs.length ? `<div class="tile-tags">${srcs.map((t) => `<span class="src-tag">${esc(t)}</span>`).join('')}</div>` : ''}
       </div>`;
@@ -213,14 +251,21 @@
   }
 
   function renderBoxes(s) {
-    if (deckSellers().length === 0) {
+    if (s.sellers.length === 0) {
       $('#boxes').innerHTML = `<div class="empty"><b>ยังไม่มีคนขาย</b>กด "+ คนขาย" เพื่อสร้างกล่องแรก</div>`;
       return;
     }
     $('#boxes').innerHTML = s.sellers.map((b) => {
-      const seller = deckSellers().find((x) => x.id === b.id);
-      const lump = sellerTotal(b.id);
+      const found = window.View.findBoxContainer(state, b.id);
+      const seller = found ? found.seller : b;
+      const lump = b.lump;
       const pieces = b.lines.reduce((a, p) => a + p.qty, 0);
+      const scopeTag = b.scope === 'shared'
+        ? (b.otherDeckNames.length
+          ? `<span class="box-deck-tag shared" title="กล่องนี้ซื้อรวมกับอีกเด็ค">ซื้อรวมกับ ${esc(b.otherDeckNames.join(' + '))} (+${b.otherPieces} ใบ)</span>`
+          : s.isCombined ? `<span class="box-deck-tag shared">ซื้อรวมหลายเด็ค</span>` : '')
+        : (s.isCombined ? `<span class="box-deck-tag">${esc(b.ownerDeckName)}</span>` : '');
+      const multiDeckLines = s.isCombined && b.scope === 'shared';
       return `<div class="box ${b.offer ? 'offer' : ''}" data-seller="${b.id}">
         <div class="box-head">
           <input class="name" data-field="name" value="${esc(seller.name)}" aria-label="ชื่อคนขาย">
@@ -230,6 +275,7 @@
               title="${b.offer ? 'ยังเป็นข้อเสนอ ไม่นับในยอด · กดเมื่อตกลงซื้อแล้ว' : 'ตกลงซื้อแล้ว นับในยอด · กดเพื่อกลับเป็นข้อเสนอ'}">
               ${b.offer ? 'ข้อเสนอ' : '✓ ซื้อแล้ว'}</button>
             ${b.offer ? '<span class="muted">ไม่นับในยอด</span>' : ''}
+            ${scopeTag}
           </div>
           <div class="box-fields">
             <label>ราคารวม <input type="number" min="0" step="any" data-field="total" value="${lump ?? ''}" placeholder="ทีละใบ"></label>
@@ -240,11 +286,12 @@
         </div>
         ${b.lines.length === 0 ? `<div class="drop-zone">${narrow.matches ? 'ไปที่แท็บ "การ์ด" แล้วแตะการ์ดเพื่อจัดเข้ากล่องนี้' : 'ลากการ์ดมาวางที่นี่'}</div>` : `
         <div class="mini-grid">
-          ${b.lines.map((p) => `<div class="mini" data-id="${p.id}" data-code="${esc(p.code)}" title="${esc(cardName(p.code))}">
+          ${b.lines.map((p) => `<div class="mini" data-id="${p.id}" data-code="${esc(p.code)}" title="${esc(cardName(p.code))}${p.deckName ? ` (${esc(p.deckName)})` : ''}">
             ${art(p.code)}
             <span class="badge-qty">×${p.qty}</span>
             <button type="button" class="rm" data-action="rm-line" aria-label="ลบรายการ">✕</button>
             ${lump !== null ? '' : `<div class="price">${p.pricing === 'lot' ? `เหมา ${baht(p.price)}` : `${baht(p.price)}/ใบ`}</div>`}
+            ${multiDeckLines && p.deckName ? `<div class="deck-pill">${esc(p.deckName)}</div>` : ''}
           </div>`).join('')}
         </div>`}
       </div>`;
@@ -299,9 +346,14 @@
   // ---------- assign ----------
 
   function lastPrice(code) {
-    for (let i = currentDeck().purchases.length - 1; i >= 0; i--) {
-      const p = currentDeck().purchases[i];
-      if (p.code === code && p.pricing !== 'lot') return p.price;
+    const sh = state.shared && Array.isArray(state.shared.purchases) ? state.shared.purchases : [];
+    for (let i = sh.length - 1; i >= 0; i--) {
+      if (sh[i].code === code && sh[i].pricing !== 'lot') return sh[i].price;
+    }
+    for (const d of summary().activeDecks) {
+      for (let i = d.purchases.length - 1; i >= 0; i--) {
+        if (d.purchases[i].code === code && d.purchases[i].pricing !== 'lot') return d.purchases[i].price;
+      }
     }
     return '';
   }
@@ -311,29 +363,37 @@
     $('#dlg-price-label').textContent = lot ? 'ราคารวมทั้งรายการ' : 'ราคาต่อใบ';
   }
 
-  function leftOf(code) {
-    const row = summary().remaining.find((r) => r.code === code);
-    return row ? row.left : 0;
-  }
-
   function assign(sellerId, code) {
-    if (!deckSellers().some((x) => x.id === sellerId)) return;
+    if (!window.View.findBoxContainer(state, sellerId)) return;
     openAssign(sellerId, code);
   }
 
   // กล่องที่ตั้งราคารวมแล้ว: ถามแค่จำนวน (คนขายอาจมีให้ไม่ครบ) มีปุ่มเลือกเร็ว
   function openAssign(sellerId, code) {
-    const seller = deckSellers().find((x) => x.id === sellerId);
-    const left = leftOf(code);
+    const found = window.View.findBoxContainer(state, sellerId);
+    if (!found) return;
+    const seller = found.seller;
+    const s = summary();
+    const row = s.remaining.find((r) => r.code === code);
+    const targetDeckId = window.View.pickTargetDeck(s, code);
+    const deckChoices = row && row.decks ? row.decks : [];
+    const targetEntry = deckChoices.find((d) => d.deckId === targetDeckId);
+    const left = targetEntry ? targetEntry.left : (row ? row.left : 0);
     const lump = sellerTotal(sellerId) !== null;
-    const deck = currentDeck();
-    // กล่องใหม่ในเด็คนี้เริ่มเป็นข้อเสนอ (กล่องที่มีของอยู่แล้วคงสถานะเดิม)
-    const offer = deck.purchases.some((p) => p.sellerId === sellerId) ? isOffer(sellerId) : true;
-    pending = { sellerId, code, lump, offer };
+    // กล่องใหม่เริ่มเป็นข้อเสนอ (กล่องที่มีของอยู่แล้วคงสถานะเดิม)
+    const hasAnyLine = (found.container.purchases || []).some((p) => p.sellerId === sellerId);
+    const offer = hasAnyLine ? isOffer(sellerId) : true;
+    pending = { sellerId, code, lump, offer, targetDeckId };
     setImage($('#dlg-img'), code);
     $('#dlg-title').textContent = `${cardName(code)} → ${seller.name}${offer ? ' (ข้อเสนอ)' : ''}`;
     $('#dlg-qty-label').textContent = offer ? 'มีให้กี่ใบ' : 'จำนวน';
-    $('#dlg-sub').textContent = `${code} · ${left > 0 ? `ยังเหลือ ${left} ใบในเด็ค` : 'ครบแล้ว ยังบันทึกเพิ่มได้'}`;
+    $('#dlg-sub').textContent = `${code}${s.isCombined && targetEntry ? ` (${targetEntry.deckName})` : ''} · ${left > 0 ? `ยังเหลือ ${left} ใบ` : 'ครบแล้ว ยังบันทึกเพิ่มได้'}`;
+    const showDeckPicker = s.isCombined && deckChoices.length > 1;
+    $('#dlg-deck-row').hidden = !showDeckPicker;
+    if (showDeckPicker) {
+      $('#dlg-deck').innerHTML = deckChoices.map((d) =>
+        `<option value="${esc(d.deckId)}" ${d.deckId === targetDeckId ? 'selected' : ''}>${esc(d.deckName)} (${d.left > 0 ? `เหลือ ${d.left}` : 'ครบแล้ว'})</option>`).join('');
+    }
     $('#dlg-qty').value = left > 0 ? left : 1;
     $('#dlg-quick').innerHTML = Array.from({ length: Math.min(Math.max(left, 4), 8) }, (_, i) =>
       `<button type="button" class="btn chip ${i + 1 === left ? 'primary' : ''}" data-qty="${i + 1}">${i + 1}</button>`).join('');
@@ -352,18 +412,40 @@
   function submitAssign(e) {
     e.preventDefault();
     const { sellerId, code, lump, offer } = pending;
+    const targetDeckId = !$('#dlg-deck-row').hidden ? $('#dlg-deck').value : pending.targetDeckId;
     const qty = parseNum($('#dlg-qty').value);
     const price = lump ? 0 : parseNum($('#dlg-price').value);
     const pricing = lump || $('#dlg-pricing').value === 'lot' ? 'lot' : 'each';
     const err = $('#dlg-error');
     if (qty === null || !Number.isInteger(qty) || qty < 1) { err.textContent = 'จำนวนต้องเป็นจำนวนเต็มตั้งแต่ 1'; err.hidden = false; return; }
     if (price === null) { err.textContent = pricing === 'lot' ? 'ราคารวมต้องเป็นตัวเลขที่ไม่ติดลบ' : 'ราคาต่อใบต้องเป็นตัวเลขที่ไม่ติดลบ'; err.hidden = false; return; }
-    const deck = currentDeck();
-    if (!deck.purchases.some((p) => p.sellerId === sellerId)) setOffer(sellerId, offer);
-    // กล่องราคารวม: รวมกับการ์ดรหัสเดิมในกล่องเป็นรายการเดียว
-    const line = lump && deck.purchases.find((p) => p.sellerId === sellerId && p.code === code);
+
+    let found = window.View.findBoxContainer(state, sellerId);
+    if (!found) return;
+    // ถ้าลากการ์ดของอีกเด็คใส่กล่องที่เดิมเป็นของเด็คเดียว → ย้ายกล่องขึ้นเป็นกล่องร่วมอัตโนมัติ (ค่าส่งรอบเดียว)
+    if (found.scope === 'deck' && found.deck.id !== targetDeckId) {
+      window.View.promoteSellerToShared(state, found.deck.id, sellerId, [targetDeckId]);
+      found = window.View.findBoxContainer(state, sellerId);
+    }
+    const container = found.container;
+    const hasAnyLine = (container.purchases || []).some((p) => p.sellerId === sellerId);
+    if (!hasAnyLine) setOffer(sellerId, offer);
+    if (found.scope === 'shared') {
+      found.seller.deckIds = [...new Set([...(found.seller.deckIds || []), targetDeckId].filter(Boolean))];
+    }
+    // กล่องราคารวม: รวมกับการ์ดรหัสเดิมของเด็คเดียวกันในกล่องเป็นรายการเดียว
+    const line = lump && container.purchases.find((p) =>
+      p.sellerId === sellerId && p.code === code && (found.scope !== 'shared' || p.deckId === targetDeckId));
     if (line) line.qty += qty;
-    else deck.purchases.push({ id: uid(), sellerId, code, qty, price, pricing });
+    else container.purchases.push({
+      id: uid(),
+      sellerId,
+      code,
+      qty,
+      price,
+      pricing,
+      ...(found.scope === 'shared' ? { deckId: targetDeckId } : {}),
+    });
     pending = null;
     $('#dlg').close();
     save(); renderAll(); popBox(sellerId);
@@ -385,8 +467,10 @@
 
   function openPreview(code) {
     setImage($('#preview-img'), code);
-    const srcs = currentDeck().sources && currentDeck().sources[code];
-    $('#preview-cap').textContent = `${cardName(code)} · ${code}${srcs && srcs.length ? ` · ${srcs.join(' + ')}` : ''}`;
+    const s = summary();
+    const row = s.remaining.find((r) => r.code === code);
+    const srcs = s.isCombined && row ? row.decks.map((d) => d.deckName) : [];
+    $('#preview-cap').textContent = `${cardName(code)} · ${code}${srcs.length ? ` · ${srcs.join(' + ')}` : ''}`;
     $('#preview').showModal();
   }
 
@@ -394,17 +478,23 @@
 
   function bindTopbar() {
     $('#deck-select').addEventListener('change', (e) => {
+      if (e.target.value === '__combined__') return;
       state.currentDeckId = e.target.value;
+      viewDeckIds = null;
+      saveView();
       saveLocal(); renderAll(); // เด็คที่เปิดอยู่เป็นของแต่ละเครื่อง ไม่ซิงก์
     });
     $('#deck-new').addEventListener('click', () => {
       const d = newDeck(`เด็ค ${state.decks.length + 1}`);
       state.decks.push(d);
       state.currentDeckId = d.id;
+      viewDeckIds = null;
+      saveView();
       save(); renderAll();
     });
     $('#deck-merge').addEventListener('click', openMergeDialog);
     $('#deck-rename').addEventListener('click', () => {
+      if (isCombined()) { toast('กลับไปเลือกเด็คเดี่ยวก่อนเปลี่ยนชื่อ'); return; }
       const deck = currentDeck();
       const name = prompt('ชื่อเด็ค', deck.name);
       if (name === null) return;
@@ -412,11 +502,15 @@
       save(); renderAll();
     });
     $('#deck-delete').addEventListener('click', () => {
+      if (isCombined()) { toast('กลับไปเลือกเด็คเดี่ยวก่อนลบ'); return; }
       const deck = currentDeck();
       if (!confirm(`ลบเด็ค "${deck.name}" และการจัดซื้อทั้งหมดในเด็คนี้?`)) return;
+      window.View.cleanupSharedForDeck(state, deck.id);
       state.decks = state.decks.filter((d) => d.id !== deck.id);
       if (state.decks.length === 0) state.decks.push(newDeck('เด็คใหม่'));
       state.currentDeckId = state.decks[0].id;
+      viewDeckIds = null;
+      saveView();
       save(); renderAll();
     });
     $('#btn-theme').addEventListener('click', () => {
@@ -463,8 +557,13 @@
       if (!tile) return;
       const code = tile.dataset.code;
       if (e.target.closest('[data-action="rm-item"]')) {
-        const deck = currentDeck();
-        if (deck.purchases.some((p) => p.code === code)) { toast('ลบการ์ดใบนี้ออกจากกล่องคนขายก่อน'); return; }
+        const s = summary();
+        if (hasPurchasesForCode(s, code)) { toast('ลบการ์ดใบนี้ออกจากกล่องคนขายก่อน'); return; }
+        const row = s.remaining.find((r) => r.code === code);
+        if (s.isCombined && row && row.decks.length > 1) { toast('ใบนี้มีอยู่ในหลายเด็ค กรุณาแยกดูเด็คก่อนลบ'); return; }
+        const targetId = row && row.decks[0] ? row.decks[0].deckId : currentDeck().id;
+        const deck = state.decks.find((d) => d.id === targetId);
+        if (!deck) return;
         deck.items = deck.items.filter((i) => i.code !== code);
         save(); renderAll();
         return;
@@ -531,37 +630,38 @@
       e.preventDefault();
       box.classList.remove('over');
       const code = e.dataTransfer.getData('text/plain');
-      if (code && currentDeck().items.some((i) => i.code === code)) assign(box.dataset.seller, code);
+      if (code && summary().remaining.some((r) => r.code === code)) assign(box.dataset.seller, code);
     });
 
     root.addEventListener('click', (e) => {
       const t = e.target;
       const box = t.closest('.box');
       if (!box) return;
+      const sellerId = box.dataset.seller;
       if (t.dataset.action === 'rm-line') {
         const id = t.closest('.mini').dataset.id;
-        currentDeck().purchases = currentDeck().purchases.filter((p) => p.id !== id);
+        const found = window.View.findBoxContainer(state, sellerId);
+        if (!found) return;
+        found.container.purchases = found.container.purchases.filter((p) => p.id !== id);
         save(); renderAll();
         return;
       }
       if (t.dataset.action === 'rm-seller') {
-        const id = box.dataset.seller;
-        const deck = currentDeck();
-        const seller = deckSellers(deck).find((x) => x.id === id);
-        if (!seller) return;
-        if (!confirm(`ลบคนขาย "${seller.name}" และการจัดซื้อจากคนนี้ในเด็คนี้?`)) return;
-        deck.sellers = deck.sellers.filter((x) => x.id !== id);
-        deck.purchases = deck.purchases.filter((p) => p.sellerId !== id);
-        if (deck.sellerTotals) delete deck.sellerTotals[id];
-        if (deck.offers) delete deck.offers[id];
+        const found = window.View.findBoxContainer(state, sellerId);
+        if (!found) return;
+        const extraMsg = found.scope === 'shared' ? ' (รวมรายการของทุกเด็คในกล่องนี้)' : '';
+        if (!confirm(`ลบคนขาย "${found.seller.name}" และการจัดซื้อจากคนนี้${extraMsg}?`)) return;
+        found.container.sellers = found.container.sellers.filter((x) => x.id !== sellerId);
+        found.container.purchases = found.container.purchases.filter((p) => p.sellerId !== sellerId);
+        if (found.container.sellerTotals) delete found.container.sellerTotals[sellerId];
+        if (found.container.offers) delete found.container.offers[sellerId];
         save(); renderAll();
         return;
       }
       const toggle = t.closest('[data-action="toggle-offer"]');
       if (toggle) {
-        const id = box.dataset.seller;
-        setOffer(id, !isOffer(id));
-        save(); renderAll(); popBox(id);
+        setOffer(sellerId, !isOffer(sellerId));
+        save(); renderAll(); popBox(sellerId);
         return;
       }
       if (t.closest('button, input, label')) return;
@@ -572,27 +672,36 @@
     root.addEventListener('change', (e) => {
       const box = e.target.closest('.box');
       if (!box) return;
-      const seller = deckSellers().find((x) => x.id === box.dataset.seller);
+      const found = window.View.findBoxContainer(state, box.dataset.seller);
+      if (!found) return;
+      const seller = found.seller;
       if (e.target.dataset.field === 'name') seller.name = e.target.value.trim() || 'คนขายไม่มีชื่อ';
       if (e.target.dataset.field === 'shipping') seller.shipping = parseNum(e.target.value) ?? 0;
       if (e.target.dataset.field === 'total') {
-        const deck = currentDeck();
-        deck.sellerTotals = deck.sellerTotals || {};
+        found.container.sellerTotals = found.container.sellerTotals || {};
         const v = parseNum(e.target.value);
-        if (v === null) delete deck.sellerTotals[seller.id];
-        else deck.sellerTotals[seller.id] = v;
+        if (v === null) delete found.container.sellerTotals[seller.id];
+        else found.container.sellerTotals[seller.id] = v;
       }
       save(); renderAll();
     });
 
     $('#seller-add').addEventListener('click', () => {
-      const sellers = deckSellers();
-      sellers.push({ id: uid(), name: `คนขาย ${sellers.length + 1}`, shipping: 0 });
+      const s = summary();
+      const name = `คนขาย ${s.sellers.length + 1}`;
+      if (s.isCombined) {
+        const sh = window.View.ensureShared(state);
+        sh.sellers.push({ id: uid(), name, shipping: 0, deckIds: activeDeckIds() });
+      } else {
+        deckSellers().push({ id: uid(), name, shipping: 0 });
+      }
       save(); renderAll();
       const names = root.querySelectorAll('input[data-field="name"]');
       const last = names[names.length - 1];
-      last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      last.select();
+      if (last) {
+        last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        last.select();
+      }
     });
   }
 
@@ -617,18 +726,16 @@
   let currentPlan = null;
 
   // ข้อเสนอที่ส่งให้ตัวคำนวณ: กล่องที่ยังเป็นข้อเสนอและมีของ (เซ็ต = กล่องที่ตั้งราคารวม)
-  function offerSellers() {
-    const deck = currentDeck();
-    return sellersForDeck()
-      .filter((s) => s.offer)
-      .map((s) => ({ id: s.id, shipping: s.shipping, ...(typeof s.total === 'number' ? { total: s.total } : {}), lines: deck.purchases.filter((p) => p.sellerId === s.id) }))
-      .filter((s) => s.lines.length);
+  function offerSellers(s) {
+    return s.sellers
+      .filter((b) => b.offer && b.lines.length)
+      .map((b) => ({ id: b.id, shipping: b.shipping, ...(typeof b.lump === 'number' ? { total: b.lump } : {}), lines: b.lines }));
   }
 
   function renderPlan() {
     const body = $('#plan-body');
     const s = summary();
-    const offers = offerSellers();
+    const offers = offerSellers(s);
     const needs = s.remaining.filter((r) => r.left > 0).map((r) => ({ code: r.code, left: r.left }));
     currentPlan = null;
     $('#plan-confirm').disabled = true;
@@ -640,7 +747,7 @@
     }
     const plan = window.Plan.planBuy({ needs, sellers: offers });
     currentPlan = plan;
-    const nameOf = (id) => (deckSellers().find((x) => x.id === id) || {}).name || '?';
+    const nameOf = (id) => (s.sellers.find((x) => x.id === id) || {}).name || '?';
     const needTotal = needs.reduce((a, n) => a + n.left, 0);
     const missingTotal = plan.missing.reduce((a, m) => a + m.qty, 0);
     body.innerHTML = `
@@ -670,13 +777,16 @@
   // ซื้อตามแผน: กล่องที่ถูกเลือกเป็น "ซื้อแล้ว" จำนวนตามแผน การ์ดที่แผนไม่ใช้ถูกเอาออกจากกล่องนั้น
   function confirmPlan() {
     if (!currentPlan) return;
-    const deck = currentDeck();
+    const activeSet = new Set(activeDeckIds());
     for (const b of currentPlan.sellers) {
+      const found = window.View.findBoxContainer(state, b.id);
+      if (!found) continue;
       setOffer(b.id, false);
       if (b.isSet) continue; // เซ็ตซื้อทั้งกล่องตามเดิม
       const taken = new Map(b.lines.map((l) => [l.lineId, l]));
-      deck.purchases = deck.purchases.flatMap((p) => {
+      found.container.purchases = found.container.purchases.flatMap((p) => {
         if (p.sellerId !== b.id) return [p];
+        if (found.scope === 'shared' && !activeSet.has(p.deckId)) return [p];
         const t = taken.get(p.id);
         if (!t) return [];
         return [t.whole ? p : { ...p, qty: t.qty }];
@@ -732,11 +842,16 @@
       if (!b || !sheetCode) return;
       let sellerId = b.dataset.seller;
       if (sellerId === 'new') {
-        const sellers = deckSellers();
-        const name = prompt('ชื่อคนขาย', `คนขาย ${sellers.length + 1}`);
+        const s = summary();
+        const name = prompt('ชื่อคนขาย', `คนขาย ${s.sellers.length + 1}`);
         if (name === null) return;
         sellerId = uid();
-        sellers.push({ id: sellerId, name: name.trim() || 'คนขายไม่มีชื่อ', shipping: 0 });
+        const clean = name.trim() || 'คนขายไม่มีชื่อ';
+        if (s.isCombined) {
+          window.View.ensureShared(state).sellers.push({ id: sellerId, name: clean, shipping: 0, deckIds: activeDeckIds() });
+        } else {
+          deckSellers().push({ id: sellerId, name: clean, shipping: 0 });
+        }
         save(); renderAll();
       }
       const code = sheetCode;
@@ -773,19 +888,19 @@
   }
 
   async function exportShot() {
-    const deck = currentDeck();
     const s = summary();
+    const titleName = s.activeDecks.map((d) => d.name).join(' + ');
     const cards = s.remaining.filter((r) => r.left > 0)
       .map((r) => ({ code: r.code, name: cardName(r.code), left: r.left, sources: shotSources(r.code) }));
     if (cards.length === 0) { toast(s.remaining.length ? 'ครบทุกใบแล้ว ไม่มีการ์ดที่ขาด' : 'ยังไม่มีการ์ดในเด็ค'); return; }
     toast('กำลังสร้างรูป…');
     const date = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
     const blob = await window.Shot.render({
-      title: `${deck.name} · ยังขาด ${s.missingCount} ใบ`,
+      title: `${titleName} · ยังขาด ${s.missingCount} ใบ`,
       subtitle: `${cards.length} แบบ · ${date}`,
       cards,
     });
-    const file = new File([blob], `${deck.name.replace(/[\\/:*?"<>|]+/g, '_')}-ขาด.jpg`, { type: 'image/jpeg' });
+    const file = new File([blob], `${titleName.replace(/[\\/:*?"<>|]+/g, '_')}-ขาด.jpg`, { type: 'image/jpeg' });
     // มือถือ: เปิดหน้าแชร์ (ส่งเข้า LINE/Messenger ได้ทันที) ถ้าไม่ได้ค่อยดาวน์โหลด
     if (narrow.matches && navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
@@ -1018,59 +1133,43 @@
     reader.readAsText(file);
   }
 
-  // ---------- merge decks ----------
+  // ---------- มุมมองรวมหลายเด็ค (เชื่อมสด) ----------
 
-  function selectedMergeDecks() {
-    const ids = new Set([...$('#merge-list').querySelectorAll('input[type="checkbox"]:checked')].map((el) => el.value));
-    return state.decks.filter((d) => ids.has(d.id));
-  }
-
-  function mergeMode() {
-    const checked = $('#merge-form').querySelector('input[name="merge-mode"]:checked');
-    return checked ? checked.value : 'missing';
+  function selectedViewIds() {
+    return [...$('#merge-list').querySelectorAll('input[type="checkbox"]:checked')].map((el) => el.value);
   }
 
   function updateMergePreview() {
-    const picked = selectedMergeDecks();
-    const mode = mergeMode();
+    const ids = selectedViewIds();
     const submit = $('#merge-submit');
     const preview = $('#merge-preview');
-    $('#merge-name').placeholder = picked.length ? picked.map((d) => d.name).join(' + ') : 'เช่น Enel + ลูฟี่คุก';
-    if (picked.length < 2) {
-      preview.textContent = 'เลือกอย่างน้อย 2 เด็ค';
+    if (ids.length < 2) {
+      preview.textContent = 'ติ๊กเลือกอย่างน้อย 2 เด็ค';
       submit.disabled = true;
       return;
     }
-    const merged = window.Merge.mergeDecks(picked, { mode, uid });
-    const qty = merged.items.reduce((a, i) => a + i.qty, 0);
-    if (qty === 0) {
-      preview.textContent = 'เด็คที่เลือกไม่มีการ์ดที่ยังขาดแล้ว ลองเปลี่ยนเป็น "ทั้งหมด"';
-      submit.disabled = true;
-      return;
-    }
-    const sellerInfo = mode === 'all' && merged.sellers.length ? ` · ${merged.sellers.length} คนขาย` : '';
-    preview.textContent = `จะได้ ${qty} ใบ · ${merged.items.length} แบบ${sellerInfo} (เด็คเดิมยังอยู่ครบ)`;
+    const s = window.View.summarizeView(state, ids);
+    const total = s.remaining.reduce((a, r) => a + r.need, 0);
+    preview.textContent = `รวม ${s.activeDecks.length} เด็ค · ${total} ใบ (ยังขาด ${s.missingCount} ใบ) · ${s.sellers.length} คนขาย`;
     submit.disabled = false;
   }
 
   function openMergeDialog() {
     if (state.decks.length < 2) {
-      toast('ต้องมีอย่างน้อย 2 เด็คก่อนจึงจะรวมได้');
+      toast('ต้องมีอย่างน้อย 2 เด็คก่อนจึงจะดูรวมได้');
       return;
     }
-    const curId = currentDeck().id;
+    const active = new Set(activeDeckIds());
     $('#merge-list').innerHTML = state.decks.map((d) => {
+      const s = window.View.summarizeView(state, [d.id]);
       const total = d.items.reduce((a, i) => a + i.qty, 0);
-      const missing = window.Merge.missingItems(d).reduce((a, i) => a + i.qty, 0);
-      const sub = total === 0 ? 'ยังไม่มีการ์ด' : missing === 0 ? `ครบแล้ว (${total} ใบ)` : `ขาด ${missing} / ${total} ใบ`;
+      const sub = total === 0 ? 'ยังไม่มีการ์ด' : s.missingCount === 0 ? `ครบแล้ว (${total} ใบ)` : `ขาด ${s.missingCount} / ${total} ใบ`;
       return `<label class="merge-item">
-        <input type="checkbox" value="${esc(d.id)}" ${d.id === curId ? 'checked' : ''}>
+        <input type="checkbox" value="${esc(d.id)}" ${active.has(d.id) ? 'checked' : ''}>
         <span><b>${esc(d.name)}</b><small>${esc(sub)}</small></span>
       </label>`;
     }).join('');
-    $('#merge-name').value = '';
-    const defaultRadio = $('#merge-form').querySelector('input[name="merge-mode"][value="missing"]');
-    if (defaultRadio) defaultRadio.checked = true;
+    $('#merge-single').hidden = !isCombined();
     updateMergePreview();
     $('#merge-dlg').showModal();
   }
@@ -1078,26 +1177,25 @@
   function bindMerge() {
     const dlg = $('#merge-dlg');
     $('#merge-list').addEventListener('change', updateMergePreview);
-    $('#merge-form').addEventListener('change', (e) => {
-      if (e.target.name === 'merge-mode') updateMergePreview();
-    });
     $('#merge-cancel').addEventListener('click', () => dlg.close());
+    $('#merge-single').addEventListener('click', () => {
+      viewDeckIds = null;
+      saveView();
+      dlg.close();
+      renderAll();
+    });
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     $('#merge-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const picked = selectedMergeDecks();
-      if (picked.length < 2) return;
-      const merged = window.Merge.mergeDecks(picked, {
-        name: $('#merge-name').value,
-        mode: mergeMode(),
-        uid,
-      });
-      if (!merged || merged.items.length === 0) return;
-      state.decks.push(merged);
-      state.currentDeckId = merged.id;
+      const ids = selectedViewIds();
+      if (ids.length < 2) return;
+      viewDeckIds = ids;
+      state.currentDeckId = ids[0];
+      saveView();
+      saveLocal();
       dlg.close();
-      save(); renderAll();
-      toast(`สร้างเด็ครวม "${merged.name}" แล้ว`);
+      renderAll();
+      toast(`เปิดมุมมองรวม ${ids.length} เด็คแล้ว`);
     });
   }
 
