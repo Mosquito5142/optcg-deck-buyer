@@ -158,3 +158,34 @@ test('ลบเด็คแล้ว cleanupSharedForDeck ล้างราย�
   assert.equal(state.shared.sellers.length, 0);
   assert.equal(state.shared.purchases.length, 0);
 });
+
+test('คนขายจากเด็คเก่าที่มี seller.id ซ้ำกันข้ามเด็ค: findBoxContainer แยกตาม ownerDeckId ได้ถูกต้อง ไม่ปนกัน', () => {
+  const state = {
+    decks: [
+      {
+        id: 'luffy',
+        name: 'ฟี่คุก',
+        items: [{ code: 'A', qty: 1 }],
+        sellers: [{ id: 'dup', name: 'Pob (ฟี่คุก)', shipping: 30 }],
+        purchases: [{ id: 'p1', sellerId: 'dup', code: 'A', qty: 1, price: 10 }],
+      },
+      {
+        id: 'enal',
+        name: 'enal',
+        items: [{ code: 'B', qty: 1 }],
+        sellers: [{ id: 'dup', name: 'Pob (enal)', shipping: 40 }],
+        purchases: [{ id: 'p2', sellerId: 'dup', code: 'B', qty: 1, price: 20 }],
+      },
+    ],
+    cards: {},
+  };
+
+  const inEnal = findBoxContainer(state, 'dup', 'enal');
+  assert.equal(inEnal.scope, 'deck');
+  assert.equal(inEnal.deck.id, 'enal');
+  assert.equal(inEnal.seller.name, 'Pob (enal)');
+
+  // แก้ชื่อใน enal ต้องไม่กระทบฟี่คุก
+  inEnal.seller.name = 'ป๊อป enal ใหม่';
+  assert.equal(findBoxContainer(state, 'dup', 'luffy').seller.name, 'Pob (ฟี่คุก)');
+});

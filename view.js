@@ -30,8 +30,18 @@
   }
 
   // หาว่ากล่องคนขายนี้อยู่ในเด็คไหน หรืออยู่ใน state.shared
-  function findBoxContainer(state, sellerId) {
+  // owner = 'shared' หรือ deckId เพื่อแยกกล่องกรณีคนขายจากเด็คเก่ามี id ซ้ำกันข้ามเด็ค
+  function findBoxContainer(state, sellerId, owner) {
     const sh = sharedOf(state);
+    if (owner === 'shared') {
+      const s = sh.sellers.find((x) => x.id === sellerId);
+      return s ? { scope: 'shared', container: ensureShared(state), seller: s, deck: null } : null;
+    }
+    if (owner) {
+      const d = (state.decks || []).find((x) => x.id === owner);
+      const s = d && (d.sellers || []).find((x) => x.id === sellerId);
+      return s ? { scope: 'deck', container: d, seller: s, deck: d } : null;
+    }
     const sharedSeller = sh.sellers.find((s) => s.id === sellerId);
     if (sharedSeller) return { scope: 'shared', container: ensureShared(state), seller: sharedSeller, deck: null };
     for (const d of (state.decks || [])) {

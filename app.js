@@ -119,20 +119,20 @@
   };
 
   // ราคารวมของกล่องอยู่ที่เจ้าของกล่อง (deck หรือ state.shared)
-  function sellerTotal(sellerId) {
-    const found = window.View.findBoxContainer(state, sellerId);
+  function sellerTotal(sellerId, owner) {
+    const found = window.View.findBoxContainer(state, sellerId, owner);
     const t = found && (found.container.sellerTotals || {})[sellerId];
     return typeof t === 'number' ? t : null;
   }
 
   // กล่องที่ยังเป็น "ข้อเสนอ" (ยังไม่ได้ตกลงซื้อ) เก็บที่เจ้าของกล่อง · กล่องเก่าที่ไม่มีค่านี้ถือว่าซื้อแล้ว
-  function isOffer(sellerId) {
-    const found = window.View.findBoxContainer(state, sellerId);
+  function isOffer(sellerId, owner) {
+    const found = window.View.findBoxContainer(state, sellerId, owner);
     return !!(found && (found.container.offers || {})[sellerId]);
   }
 
-  function setOffer(sellerId, offer) {
-    const found = window.View.findBoxContainer(state, sellerId);
+  function setOffer(sellerId, offer, owner) {
+    const found = window.View.findBoxContainer(state, sellerId, owner);
     if (!found) return;
     found.container.offers = found.container.offers || {};
     if (offer) found.container.offers[sellerId] = true;
@@ -256,7 +256,8 @@
       return;
     }
     $('#boxes').innerHTML = s.sellers.map((b) => {
-      const found = window.View.findBoxContainer(state, b.id);
+      const owner = b.scope === 'shared' ? 'shared' : b.ownerDeckId;
+      const found = window.View.findBoxContainer(state, b.id, owner);
       const seller = found ? found.seller : b;
       const lump = b.lump;
       const pieces = b.lines.reduce((a, p) => a + p.qty, 0);
@@ -266,7 +267,7 @@
           : s.isCombined ? `<span class="box-deck-tag shared">ซื้อรวมหลายเด็ค</span>` : '')
         : (s.isCombined ? `<span class="box-deck-tag">${esc(b.ownerDeckName)}</span>` : '');
       const multiDeckLines = s.isCombined && b.scope === 'shared';
-      return `<div class="box ${b.offer ? 'offer' : ''}" data-seller="${b.id}">
+      return `<div class="box ${b.offer ? 'offer' : ''}" data-seller="${esc(b.id)}" data-owner="${esc(owner)}">
         <div class="box-head">
           <input class="name" data-field="name" value="${esc(seller.name)}" aria-label="ชื่อคนขาย">
           <div class="box-total">${baht(b.total)}</div>
@@ -298,8 +299,9 @@
     }).join('');
   }
 
-  function popBox(sellerId) {
-    const box = $(`.box[data-seller="${sellerId}"]`);
+  function popBox(sellerId, owner) {
+    const sel = owner ? `.box[data-seller="${sellerId}"][data-owner="${owner}"]` : `.box[data-seller="${sellerId}"]`;
+    const box = $(sel);
     if (box) { box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop'); }
   }
 
@@ -363,14 +365,14 @@
     $('#dlg-price-label').textContent = lot ? 'ราคารวมทั้งรายการ' : 'ราคาต่อใบ';
   }
 
-  function assign(sellerId, code) {
-    if (!window.View.findBoxContainer(state, sellerId)) return;
-    openAssign(sellerId, code);
+  function assign(sellerId, code, owner) {
+    if (!window.View.findBoxContainer(state, sellerId, owner)) return;
+    openAssign(sellerId, code, owner);
   }
 
   // กล่องที่ตั้งราคารวมแล้ว: ถามแค่จำนวน (คนขายอาจมีให้ไม่ครบ) มีปุ่มเลือกเร็ว
-  function openAssign(sellerId, code) {
-    const found = window.View.findBoxContainer(state, sellerId);
+  function openAssign(sellerId, code, owner) {
+    const found = window.View.findBoxContainer(state, sellerId, owner);
     if (!found) return;
     const seller = found.seller;
     const s = summary();
@@ -379,11 +381,11 @@
     const deckChoices = row && row.decks ? row.decks : [];
     const targetEntry = deckChoices.find((d) => d.deckId === targetDeckId);
     const left = targetEntry ? targetEntry.left : (row ? row.left : 0);
-    const lump = sellerTotal(sellerId) !== null;
+    const lump = sellerTotal(sellerId, owner) !== null;
     // กล่องใหม่เริ่มเป็นข้อเสนอ (กล่องที่มีของอยู่แล้วคงสถานะเดิม)
     const hasAnyLine = (found.container.purchases || []).some((p) => p.sellerId === sellerId);
-    const offer = hasAnyLine ? isOffer(sellerId) : true;
-    pending = { sellerId, code, lump, offer, targetDeckId };
+    const offer = hasAnyLine ? isOffer(sellerId, owner) : true;
+    pending = { sellerId, owner, code, lump, offer, targetDeckId };
     setImage($('#dlg-img'), code);
     $('#dlg-title').textContent = `${cardName(code)} → ${seller.name}${offer ? ' (ข้อเสนอ)' : ''}`;
     $('#dlg-qty-label').textContent = offer ? 'มีให้กี่ใบ' : 'จำนวน';
@@ -411,7 +413,7 @@
 
   function submitAssign(e) {
     e.preventDefault();
-    const { sellerId, code, lump, offer } = pending;
+    const { sellerId, owner, code, lump, offer } = pending;
     const targetDeckId = !$('#dlg-deck-row').hidden ? $('#dlg-deck').value : pending.targetDeckId;
     const qty = parseNum($('#dlg-qty').value);
     const price = lump ? 0 : parseNum($('#dlg-price').value);
@@ -420,16 +422,18 @@
     if (qty === null || !Number.isInteger(qty) || qty < 1) { err.textContent = 'จำนวนต้องเป็นจำนวนเต็มตั้งแต่ 1'; err.hidden = false; return; }
     if (price === null) { err.textContent = pricing === 'lot' ? 'ราคารวมต้องเป็นตัวเลขที่ไม่ติดลบ' : 'ราคาต่อใบต้องเป็นตัวเลขที่ไม่ติดลบ'; err.hidden = false; return; }
 
-    let found = window.View.findBoxContainer(state, sellerId);
+    let currentOwner = owner;
+    let found = window.View.findBoxContainer(state, sellerId, currentOwner);
     if (!found) return;
-    // ถ้าลากการ์ดของอีกเด็คใส่กล่องที่เดิมเป็นของเด็คเดียว → ย้ายกล่องขึ้นเป็นกล่องร่วมอัตโนมัติ (ค่าส่งรอบเดียว)
-    if (found.scope === 'deck' && found.deck.id !== targetDeckId) {
+    // ถ้าอยู่ในมุมมองรวมแล้วลากการ์ดของอีกเด็คใส่กล่องที่เดิมเป็นของเด็คเดียว → ย้ายกล่องขึ้นเป็นกล่องร่วมอัตโนมัติ (ค่าส่งรอบเดียว)
+    if (isCombined() && found.scope === 'deck' && found.deck.id !== targetDeckId) {
       window.View.promoteSellerToShared(state, found.deck.id, sellerId, [targetDeckId]);
-      found = window.View.findBoxContainer(state, sellerId);
+      currentOwner = 'shared';
+      found = window.View.findBoxContainer(state, sellerId, currentOwner);
     }
     const container = found.container;
     const hasAnyLine = (container.purchases || []).some((p) => p.sellerId === sellerId);
-    if (!hasAnyLine) setOffer(sellerId, offer);
+    if (!hasAnyLine) setOffer(sellerId, offer, currentOwner);
     if (found.scope === 'shared') {
       found.seller.deckIds = [...new Set([...(found.seller.deckIds || []), targetDeckId].filter(Boolean))];
     }
@@ -448,7 +452,7 @@
     });
     pending = null;
     $('#dlg').close();
-    save(); renderAll(); popBox(sellerId);
+    save(); renderAll(); popBox(sellerId, currentOwner);
   }
 
   // ใช้กับ <img> ที่มีอยู่แล้วในหน้า (รูปในหน้าต่าง) ให้ลองรูปสำรองได้เหมือนกัน
@@ -630,7 +634,7 @@
       e.preventDefault();
       box.classList.remove('over');
       const code = e.dataTransfer.getData('text/plain');
-      if (code && summary().remaining.some((r) => r.code === code)) assign(box.dataset.seller, code);
+      if (code && summary().remaining.some((r) => r.code === code)) assign(box.dataset.seller, code, box.dataset.owner);
     });
 
     root.addEventListener('click', (e) => {
@@ -638,16 +642,17 @@
       const box = t.closest('.box');
       if (!box) return;
       const sellerId = box.dataset.seller;
+      const owner = box.dataset.owner;
       if (t.dataset.action === 'rm-line') {
         const id = t.closest('.mini').dataset.id;
-        const found = window.View.findBoxContainer(state, sellerId);
+        const found = window.View.findBoxContainer(state, sellerId, owner);
         if (!found) return;
         found.container.purchases = found.container.purchases.filter((p) => p.id !== id);
         save(); renderAll();
         return;
       }
       if (t.dataset.action === 'rm-seller') {
-        const found = window.View.findBoxContainer(state, sellerId);
+        const found = window.View.findBoxContainer(state, sellerId, owner);
         if (!found) return;
         const extraMsg = found.scope === 'shared' ? ' (รวมรายการของทุกเด็คในกล่องนี้)' : '';
         if (!confirm(`ลบคนขาย "${found.seller.name}" และการจัดซื้อจากคนนี้${extraMsg}?`)) return;
@@ -660,8 +665,8 @@
       }
       const toggle = t.closest('[data-action="toggle-offer"]');
       if (toggle) {
-        setOffer(sellerId, !isOffer(sellerId));
-        save(); renderAll(); popBox(sellerId);
+        setOffer(sellerId, !isOffer(sellerId, owner), owner);
+        save(); renderAll(); popBox(sellerId, owner);
         return;
       }
       if (t.closest('button, input, label')) return;
@@ -672,7 +677,7 @@
     root.addEventListener('change', (e) => {
       const box = e.target.closest('.box');
       if (!box) return;
-      const found = window.View.findBoxContainer(state, box.dataset.seller);
+      const found = window.View.findBoxContainer(state, box.dataset.seller, box.dataset.owner);
       if (!found) return;
       const seller = found.seller;
       if (e.target.dataset.field === 'name') seller.name = e.target.value.trim() || 'คนขายไม่มีชื่อ';
@@ -725,11 +730,17 @@
 
   let currentPlan = null;
 
+  const boxKey = (b) => `${b.scope === 'shared' ? 'shared' : b.ownerDeckId}::${b.id}`;
+  const parseBoxKey = (k) => {
+    const i = String(k).indexOf('::');
+    return i === -1 ? { owner: undefined, sellerId: k } : { owner: k.slice(0, i), sellerId: k.slice(i + 2) };
+  };
+
   // ข้อเสนอที่ส่งให้ตัวคำนวณ: กล่องที่ยังเป็นข้อเสนอและมีของ (เซ็ต = กล่องที่ตั้งราคารวม)
   function offerSellers(s) {
     return s.sellers
       .filter((b) => b.offer && b.lines.length)
-      .map((b) => ({ id: b.id, shipping: b.shipping, ...(typeof b.lump === 'number' ? { total: b.lump } : {}), lines: b.lines }));
+      .map((b) => ({ id: boxKey(b), shipping: b.shipping, ...(typeof b.lump === 'number' ? { total: b.lump } : {}), lines: b.lines }));
   }
 
   function renderPlan() {
@@ -747,7 +758,8 @@
     }
     const plan = window.Plan.planBuy({ needs, sellers: offers });
     currentPlan = plan;
-    const nameOf = (id) => (s.sellers.find((x) => x.id === id) || {}).name || '?';
+    const byKey = new Map(s.sellers.map((b) => [boxKey(b), b]));
+    const nameOf = (k) => (byKey.get(k) || {}).name || '?';
     const needTotal = needs.reduce((a, n) => a + n.left, 0);
     const missingTotal = plan.missing.reduce((a, m) => a + m.qty, 0);
     body.innerHTML = `
@@ -779,13 +791,14 @@
     if (!currentPlan) return;
     const activeSet = new Set(activeDeckIds());
     for (const b of currentPlan.sellers) {
-      const found = window.View.findBoxContainer(state, b.id);
+      const { owner, sellerId } = parseBoxKey(b.id);
+      const found = window.View.findBoxContainer(state, sellerId, owner);
       if (!found) continue;
-      setOffer(b.id, false);
+      setOffer(sellerId, false, owner);
       if (b.isSet) continue; // เซ็ตซื้อทั้งกล่องตามเดิม
       const taken = new Map(b.lines.map((l) => [l.lineId, l]));
       found.container.purchases = found.container.purchases.flatMap((p) => {
-        if (p.sellerId !== b.id) return [p];
+        if (p.sellerId !== sellerId) return [p];
         if (found.scope === 'shared' && !activeSet.has(p.deckId)) return [p];
         const t = taken.get(p.id);
         if (!t) return [];
@@ -825,8 +838,9 @@
     $('#sheet-title').textContent = cardName(code);
     $('#sheet-sub').textContent = `${code} · ${row && row.left > 0 ? `ยังขาด ${row.left} ใบ` : 'ครบแล้ว'}`;
     $('#sheet-list').innerHTML = s.sellers.map((b) => {
+      const owner = b.scope === 'shared' ? 'shared' : b.ownerDeckId;
       const has = b.lines.filter((p) => p.code === code).reduce((a, p) => a + p.qty, 0);
-      return `<button type="button" class="seller-pick" data-seller="${b.id}">
+      return `<button type="button" class="seller-pick" data-seller="${esc(b.id)}" data-owner="${esc(owner)}">
         <span>${esc(b.name)}<small>${b.lines.length && b.offer ? 'ข้อเสนอ · ' : ''}${has ? `มีใบนี้แล้ว ×${has} · ` : ''}${b.lines.length} รายการ</small></span>
         <b>${baht(b.total)}</b>
       </button>`;
@@ -841,6 +855,7 @@
       const b = e.target.closest('[data-seller]');
       if (!b || !sheetCode) return;
       let sellerId = b.dataset.seller;
+      let owner = b.dataset.owner;
       if (sellerId === 'new') {
         const s = summary();
         const name = prompt('ชื่อคนขาย', `คนขาย ${s.sellers.length + 1}`);
@@ -849,14 +864,16 @@
         const clean = name.trim() || 'คนขายไม่มีชื่อ';
         if (s.isCombined) {
           window.View.ensureShared(state).sellers.push({ id: sellerId, name: clean, shipping: 0, deckIds: activeDeckIds() });
+          owner = 'shared';
         } else {
           deckSellers().push({ id: sellerId, name: clean, shipping: 0 });
+          owner = currentDeck().id;
         }
         save(); renderAll();
       }
       const code = sheetCode;
       $('#sheet').close();
-      assign(sellerId, code);
+      assign(sellerId, code, owner);
     });
     $('#sheet-close').addEventListener('click', () => $('#sheet').close());
     $('#sheet-preview').addEventListener('click', () => { $('#sheet').close(); openPreview(sheetCode); });
