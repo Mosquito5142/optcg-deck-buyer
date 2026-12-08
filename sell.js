@@ -390,6 +390,7 @@
       else if (document.visibilityState === 'visible') cloud.sync();
     });
     window.addEventListener('pagehide', () => cloud.flush());
+    window.addEventListener('focus', () => cloud.sync());
     window.addEventListener('online', () => cloud.sync());
 
     renderSaveStatus('idle', '');
