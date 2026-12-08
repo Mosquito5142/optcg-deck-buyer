@@ -437,6 +437,8 @@ dialog::backdrop { background: rgba(5, 6, 9, .6); backdrop-filter: blur(3px); }
 
 /* ---------- หน้าขายเด็ค (sell.html) ---------- */
 a.btn { text-decoration: none; }
+.sell-page .deck-picker { flex-wrap: wrap; }
+.sell-page .file-actions { flex-wrap: wrap; }
 .sell-workspace {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: minmax(340px, 460px) minmax(0, 1fr);

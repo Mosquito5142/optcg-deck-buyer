@@ -11,13 +11,17 @@
     <div class="brand">ขายเด็ค</div>
     <div class="deck-picker">
       <a href="index.html" class="btn ghost">← หน้าซื้อเด็ค</a>
+      <select id="sell-select" aria-label="เลือกสินค้าที่จะขาย"></select>
+      <button type="button" id="sell-new" class="btn" title="เพิ่มสินค้าใหม่โดยไม่ทับอันเก่า">+ สินค้า</button>
+      <button type="button" id="sell-delete" class="btn ghost" title="ลบสินค้านี้">ลบ</button>
       <select id="sell-from-deck" aria-label="ดึงการ์ดจากเด็คที่บันทึกไว้">
         <option value="">ดึงจากหน้าซื้อเด็ค…</option>
       </select>
     </div>
 
     <div class="file-actions" style="margin-left:auto">
-      <button type="button" id="sell-clear" class="btn ghost">ล้างทั้งหมด</button>
+      <button type="button" id="btn-save" class="btn ghost save-chip" data-cloud title="สถานะการบันทึก · คลิกเพื่อซิงก์ทันที"><i class="cloud-dot" data-state="idle"></i><span id="save-label">กำลังโหลด…</span></button>
+      <button type="button" id="sell-clear" class="btn ghost">ล้างรายการนี้</button>
       <button type="button" id="btn-theme" class="btn ghost" title="สลับธีม" aria-label="สลับธีม">◐</button>
       <button type="button" id="sell-copy" class="btn">คัดลอกรูป</button>
       <button type="button" id="sell-download" class="btn primary">ส่งออกรูป FB</button>
@@ -117,6 +121,9 @@
   <script src="cards.js"></script>
   <script src="catalog.js"></script>
   <script src="picker.js"></script>
+  <script src="cloud.js"></script>
+  <script src="sellers.js"></script>
+  <script src="sell-store.js"></script>
   <script src="sell-shot.js"></script>
   <script src="sell.js"></script>
 </body>

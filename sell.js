@@ -1,8 +1,8 @@
-// หน้าขายเด็ค: แปะการ์ดกี่ใบก็ได้ แล้วส่งออกเป็นรูปภาพขนาด Facebook สำหรับโพสต์ขาย
+// หน้าขายเด็ค: แปะการ์ดกี่ใบก็ได้ เพิ่มหลายสินค้าสลับไปมาได้ บันทึกลงฐานข้อมูล (Turso) และส่งออกรูปขนาด Facebook
 (function () {
   'use strict';
 
-  const SELL_KEY = 'optcg-deck-buyer.sell.v1';
+  const LEGACY_SELL_KEY = 'optcg-deck-buyer.sell.v1';
   const BUY_KEY = 'optcg-deck-buyer.v2';
   const THEME_KEY = 'optcg-deck-buyer.theme';
   const $ = (sel, el = document) => el.querySelector(sel);
@@ -10,47 +10,47 @@
   const hasGameFolder = location.protocol === 'file:'
     || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
-  function defaultDraft() {
-    return {
-      title: '',
-      price: '',
-      note: '',
-      preset: 'portrait',
-      sort: 'input',
-      theme: 'dark',
-      showCode: false,
-      items: [], // [{ code, qty }]
-      cards: {}, // { [code]: { name, rarity, image, type, cost } }
-    };
+  function readJson(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; }
   }
 
-  function loadBuyState() {
-    try {
-      const s = JSON.parse(localStorage.getItem(BUY_KEY));
-      if (s && Array.isArray(s.decks)) return s;
-    } catch (_) { /* ไม่มีข้อมูลหน้าซื้อ */ }
-    return null;
+  function loadInitial() {
+    let rawBuy = readJson(BUY_KEY);
+    let sellerMigrated = false;
+    if (window.Sellers.isValid(rawBuy)) {
+      const moved = window.Sellers.migrate({ cards: {}, ...rawBuy });
+      rawBuy = moved.state;
+      sellerMigrated = moved.changed;
+    } else {
+      rawBuy = null;
+    }
+    const legacyDraft = readJson(LEGACY_SELL_KEY);
+    const { state, migrated } = window.SellStore.normalizeState(rawBuy, legacyDraft);
+    if (rawBuy && !state.decks.some((d) => d.id === state.currentDeckId)) {
+      state.currentDeckId = state.decks[0].id;
+    }
+    return { state, migrated, sellerMigrated, legacyDraft: migrated ? legacyDraft : null };
   }
 
-  function loadDraft() {
-    const buy = loadBuyState();
-    const baseCards = (buy && buy.cards) || {};
-    try {
-      const raw = JSON.parse(localStorage.getItem(SELL_KEY));
-      if (raw && Array.isArray(raw.items)) {
-        return { ...defaultDraft(), ...raw, cards: { ...baseCards, ...(raw.cards || {}) } };
-      }
-    } catch (_) { /* เริ่มใหม่ */ }
-    return { ...defaultDraft(), cards: { ...baseCards } };
-  }
-
-  let draft = loadDraft();
+  const initial = loadInitial();
+  let state = initial.state;
+  let pendingLegacy = initial.legacyDraft;
+  let cloud = null;
   const fetched = new Set();
   let renderToken = 0;
   let previewTimer = null;
 
-  function saveDraft() {
-    try { localStorage.setItem(SELL_KEY, JSON.stringify(draft)); } catch (_) { /* ignore */ }
+  function draft() {
+    return window.SellStore.activeListing(state);
+  }
+
+  function saveLocal() {
+    try { localStorage.setItem(BUY_KEY, JSON.stringify(state)); } catch (_) { toast('บันทึกไม่ได้ (พื้นที่เต็มหรือถูกบล็อก)'); }
+  }
+
+  function save() {
+    saveLocal();
+    if (cloud) cloud.markDirty();
   }
 
   function esc(s) {
@@ -67,11 +67,11 @@
   }
 
   function cardName(code) {
-    return (draft.cards[code] && draft.cards[code].name) || code;
+    return (state.cards[code] && state.cards[code].name) || code;
   }
 
   function displaySources(code) {
-    const api = draft.cards[code] && draft.cards[code].image;
+    const api = state.cards[code] && state.cards[code].image;
     const bundled = window.Cards.bundledImage(code);
     return [hasGameFolder && window.Cards.gameImage(code), api, bundled].filter(Boolean);
   }
@@ -80,7 +80,7 @@
   function canvasSources(code) {
     const bundled = window.Cards.bundledImage(code);
     const proxy = location.protocol === 'file:' ? null : `/api/img?code=${encodeURIComponent(code)}`;
-    return [hasGameFolder && window.Cards.gameImage(code), bundled, proxy, draft.cards[code] && draft.cards[code].image].filter(Boolean);
+    return [hasGameFolder && window.Cards.gameImage(code), bundled, proxy, state.cards[code] && state.cards[code].image].filter(Boolean);
   }
 
   window.nextImage = (img) => {
@@ -96,28 +96,37 @@
       ${first ? `<img src="${esc(first)}" data-fallback="${esc(rest.join('|'))}" alt="${esc(cardName(code))}" loading="lazy" draggable="false" onerror="nextImage(this)">` : ''}</div>`;
   }
 
-  async function fetchCardInfo(code) {
-    const cur = draft.cards[code];
+  async function fetchCardInfo(code, { silent = false } = {}) {
+    const cur = state.cards[code];
     if (cur && cur.name && cur.image && cur.type !== undefined) return;
     if (fetched.has(code)) return;
     fetched.add(code);
     try {
       const info = await window.Cards.lookupCard(code);
       if (info) {
-        draft.cards[code] = info;
-        saveDraft();
+        state.cards[code] = info;
+        // ดึงข้อมูลการ์ดเบื้องหลัง (silent) เก็บไว้แค่ในเครื่อง ไม่ดัน editedAt ไปทับการแก้จากเครื่องอื่น
+        if (silent) saveLocal();
+        else save();
         renderCards();
         schedulePreview();
       }
     } catch (_) { /* ใช้รหัสการ์ดไปก่อน */ }
   }
 
+  function refreshMissingCards() {
+    const cur = draft();
+    if (!cur) return;
+    cur.items.forEach((i) => fetchCardInfo(i.code, { silent: true }));
+  }
+
   function sortedItems() {
-    return window.SellShot.sortCards(draft.items, draft.cards, draft.sort);
+    const cur = draft();
+    return window.SellShot.sortCards(cur.items, state.cards, cur.sort);
   }
 
   function cardMeta(code) {
-    const c = draft.cards[code];
+    const c = state.cards[code];
     if (!c) return code;
     if (c.type === 'Leader') return `${code} · Leader`;
     if (typeof c.cost === 'number') return `${code} · Cost ${c.cost}`;
@@ -125,13 +134,14 @@
   }
 
   function buildShotOptions() {
+    const cur = draft();
     return {
-      title: draft.title,
-      price: draft.price,
-      note: draft.note,
-      preset: draft.preset,
-      theme: draft.theme,
-      showCode: draft.showCode,
+      title: cur.title,
+      price: cur.price,
+      note: cur.note,
+      preset: cur.preset,
+      theme: cur.theme,
+      showCode: cur.showCode,
       cards: sortedItems().map((i) => ({
         code: i.code,
         name: cardName(i.code),
@@ -141,11 +151,20 @@
     };
   }
 
+  function renderListingPicker() {
+    const cur = draft();
+    const sel = $('#sell-select');
+    sel.innerHTML = state.sellListings.map((l, idx) =>
+      `<option value="${esc(l.id)}" ${l.id === cur.id ? 'selected' : ''}>${esc(window.SellStore.listingLabel(l, idx))}</option>`
+    ).join('');
+  }
+
   function renderCards() {
-    const total = draft.items.reduce((a, i) => a + i.qty, 0);
-    $('#sell-count').textContent = total ? `${total} ใบ · ${draft.items.length} แบบ` : '';
+    const cur = draft();
+    const total = cur.items.reduce((a, i) => a + i.qty, 0);
+    $('#sell-count').textContent = total ? `${total} ใบ · ${cur.items.length} แบบ` : '';
     const el = $('#sell-cards');
-    if (draft.items.length === 0) {
+    if (cur.items.length === 0) {
       el.innerHTML = '<div class="empty"><b>ยังไม่มีการ์ด</b>พิมพ์รหัสด้านบน วางเด็ค หรือดึงจากหน้าซื้อเด็ค</div>';
       return;
     }
@@ -165,9 +184,10 @@
   }
 
   async function renderPreview() {
+    const cur = draft();
     const token = ++renderToken;
     const stage = $('#sell-stage');
-    if (draft.items.length === 0) {
+    if (cur.items.length === 0) {
       $('#sell-dim').textContent = '';
       $('#sell-status').textContent = '';
       stage.innerHTML = '<div class="empty"><b>ยังไม่มีการ์ด</b>เพิ่มหรือวางรายการการ์ดทางซ้ายเพื่อดูตัวอย่างรูป Facebook</div>';
@@ -189,17 +209,19 @@
   }
 
   function addItems(items) {
+    const cur = draft();
     const codes = [];
     for (const { code, qty } of items) {
       const c = window.Cards.normalizeCode(code);
       const q = Math.floor(Number(qty) || 0);
       if (!c || q < 1) continue;
-      const existing = draft.items.find((i) => i.code === c);
+      const existing = cur.items.find((i) => i.code === c);
       if (existing) existing.qty += q;
-      else draft.items.push({ code: c, qty: q });
+      else cur.items.push({ code: c, qty: q });
       if (!codes.includes(c)) codes.push(c);
     }
-    saveDraft();
+    save();
+    renderListingPicker();
     renderCards();
     schedulePreview();
     codes.forEach((c) => fetchCardInfo(c));
@@ -218,21 +240,24 @@
   }
 
   function populateDeckPicker() {
-    const buy = loadBuyState();
     const sel = $('#sell-from-deck');
-    if (!buy || !buy.decks.length) { sel.hidden = true; return; }
+    const decks = Array.isArray(state.decks) ? state.decks : [];
+    const hasAny = decks.some((d) => Array.isArray(d.items) && d.items.length > 0);
+    sel.hidden = !hasAny;
+    if (!hasAny) return;
     sel.innerHTML = '<option value="">ดึงจากหน้าซื้อเด็ค…</option>'
-      + buy.decks.map((d) => {
+      + decks.map((d) => {
         const total = (d.items || []).reduce((a, i) => a + i.qty, 0);
         return `<option value="${esc(d.id)}">${esc(d.name)} (${total} ใบ)</option>`;
       }).join('');
   }
 
   async function downloadImage() {
-    if (draft.items.length === 0) { toast('เพิ่มการ์ดก่อนส่งออกรูป'); return; }
+    const cur = draft();
+    if (cur.items.length === 0) { toast('เพิ่มการ์ดก่อนส่งออกรูป'); return; }
     toast('กำลังสร้างรูป Facebook…');
     const blob = await window.SellShot.renderBlob(buildShotOptions(), 'image/jpeg', 0.92);
-    const base = (draft.title || 'optcg-sell').trim().replace(/[\\/:*?"<>|]+/g, '_');
+    const base = (cur.title || 'optcg-sell').trim().replace(/[\\/:*?"<>|]+/g, '_');
     const file = new File([blob], `${base}-fb.jpg`, { type: 'image/jpeg' });
     if (navigator.canShare && navigator.canShare({ files: [file] }) && window.matchMedia('(max-width: 859px)').matches) {
       try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
@@ -246,7 +271,8 @@
   }
 
   async function copyImage() {
-    if (draft.items.length === 0) { toast('เพิ่มการ์ดก่อนคัดลอกรูป'); return; }
+    const cur = draft();
+    if (cur.items.length === 0) { toast('เพิ่มการ์ดก่อนคัดลอกรูป'); return; }
     if (!navigator.clipboard || typeof window.ClipboardItem === 'undefined') {
       toast('เบราว์เซอร์นี้ไม่รองรับคัดลอกรูป กด "ส่งออกรูป FB" แทนครับ');
       return;
@@ -262,13 +288,112 @@
   }
 
   function syncInputs() {
-    $('#sell-title').value = draft.title;
-    $('#sell-price').value = draft.price;
-    $('#sell-note').value = draft.note;
-    $('#sell-preset').value = draft.preset;
-    $('#sell-sort').value = draft.sort || 'input';
-    $('#sell-theme').value = draft.theme;
-    $('#sell-show-code').checked = !!draft.showCode;
+    const cur = draft();
+    $('#sell-title').value = cur.title;
+    $('#sell-price').value = cur.price;
+    $('#sell-note').value = cur.note;
+    $('#sell-preset').value = cur.preset;
+    $('#sell-sort').value = cur.sort || 'input';
+    $('#sell-theme').value = cur.theme;
+    $('#sell-show-code').checked = !!cur.showCode;
+  }
+
+  function renderAll() {
+    renderListingPicker();
+    populateDeckPicker();
+    syncInputs();
+    renderCards();
+    renderPreview();
+  }
+
+  // ---------- บันทึกขึ้นเซิร์ฟเวอร์ (Turso) ----------
+
+  const SAVE_TEXT = {
+    idle: ['กำลังโหลด…', 'กำลังโหลดข้อมูลจากเซิร์ฟเวอร์'],
+    saving: ['กำลังบันทึก…', 'กำลังบันทึกขึ้นเซิร์ฟเวอร์'],
+    saved: ['บันทึกแล้ว', 'บันทึกแล้ว เปิดจากเครื่องไหนก็เห็นสินค้าที่ขายชุดนี้'],
+    pending: ['กำลังบันทึก…', 'มีการแก้ไข กำลังจะบันทึก'],
+    offline: ['ออฟไลน์', 'ออฟไลน์ แก้ต่อได้ ข้อมูลเก็บไว้ในเครื่อง จะบันทึกเมื่อมีเน็ต'],
+    unavailable: ['เก็บในเครื่อง', 'เวอร์ชันนี้ไม่มีเซิร์ฟเวอร์ ข้อมูลเก็บไว้ในเครื่องนี้เท่านั้น'],
+  };
+
+  function saveText(status, detail) {
+    if (status === 'error') {
+      return detail === 'not_configured'
+        ? ['ยังไม่ตั้งค่า', 'ฝั่งเซิร์ฟเวอร์ยังไม่ได้ตั้ง TURSO_DATABASE_URL / TURSO_AUTH_TOKEN ข้อมูลเก็บไว้ในเครื่องก่อน']
+        : ['บันทึกไม่ได้', `บันทึกไม่ได้ (${detail}) ข้อมูลยังอยู่ในเครื่อง จะลองใหม่`];
+    }
+    return SAVE_TEXT[status] || ['', ''];
+  }
+
+  function renderSaveStatus(status, detail) {
+    const [short, long] = saveText(status, detail);
+    document.querySelectorAll('.cloud-dot').forEach((d) => { d.dataset.state = status; });
+    const label = $('#save-label');
+    if (label) label.textContent = short;
+    const btn = $('#btn-save');
+    if (btn) btn.title = `${long} · คลิกเพื่อซิงก์ทันที`;
+  }
+
+  function initSave() {
+    if (location.protocol === 'file:') {
+      document.querySelectorAll('[data-cloud]').forEach((el) => { el.hidden = true; });
+      cloud = { markDirty() {}, sync() {}, flush() {}, getStatus: () => ({ status: 'unavailable', detail: '' }) };
+      refreshMissingCards();
+      return;
+    }
+    cloud = window.Cloud.create({
+      getData: () => {
+        const keepDeck = state.currentDeckId;
+        const keepSell = state.currentSellId;
+        const { currentDeckId, currentSellId, ...rest } = state;
+        const { state: next, changed } = window.Sellers.migrate(rest);
+        if (changed) {
+          state = { ...next, currentDeckId: keepDeck, currentSellId: keepSell };
+          saveLocal();
+        }
+        return next;
+      },
+      applyData: (data) => {
+        if (!window.Sellers.isValid(data)) { toast('ข้อมูลจากเซิร์ฟเวอร์ผิดรูปแบบ ไม่ได้นำมาใช้'); return false; }
+        const keepDeck = state.currentDeckId;
+        const keepSell = state.currentSellId;
+        const moved = window.Sellers.migrate({ cards: {}, ...data });
+        const legacy = !window.SellStore.hasSellContent(moved.state) ? pendingLegacy : null;
+        const normalized = window.SellStore.normalizeState(moved.state, legacy);
+        const next = normalized.state;
+        next.currentDeckId = next.decks.some((d) => d.id === keepDeck) ? keepDeck : next.decks[0].id;
+        if (next.sellListings.some((l) => l.id === keepSell)) next.currentSellId = keepSell;
+        state = next;
+        if (normalized.migrated) pendingLegacy = null;
+        saveLocal();
+        renderAll();
+        return moved.changed || normalized.migrated;
+      },
+      shouldResave: (data) => window.Sellers.migrate(data).changed
+        || (!window.SellStore.hasSellContent(data) && window.SellStore.hasSellContent(state)),
+      isPristine: () => state.decks.every((d) => (d.sellers || []).length === 0 && d.items.length === 0 && d.purchases.length === 0)
+        && !(state.shared && ((state.shared.sellers || []).length > 0 || (state.shared.purchases || []).length > 0))
+        && !window.SellStore.hasSellContent(state),
+      onStatus: renderSaveStatus,
+      onNotice: () => toast('ใช้ข้อมูลล่าสุดจากอีกเครื่อง · ชุดของเครื่องนี้เก็บไว้ในประวัติ'),
+    });
+
+    $('#btn-save').addEventListener('click', () => {
+      const st = cloud.getStatus();
+      const [, long] = saveText(st.status, st.detail);
+      toast(long || 'กำลังซิงก์ข้อมูล…');
+      cloud.sync();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') cloud.flush();
+      else if (document.visibilityState === 'visible') cloud.sync();
+    });
+    window.addEventListener('pagehide', () => cloud.flush());
+    window.addEventListener('online', () => cloud.sync());
+
+    renderSaveStatus('idle', '');
+    cloud.start().finally(() => refreshMissingCards());
   }
 
   function bindEvents() {
@@ -279,27 +404,58 @@
       try { localStorage.setItem(THEME_KEY, light ? 'light' : 'dark'); } catch (_) { /* ignore */ }
     });
 
+    // สลับ / เพิ่ม / ลบ สินค้าที่จะขาย
+    $('#sell-select').addEventListener('change', (e) => {
+      state.currentSellId = e.target.value;
+      saveLocal(); // สินค้าที่เปิดดูอยู่เป็นของแต่ละเครื่อง ไม่ต้องซิงก์
+      syncInputs();
+      renderCards();
+      renderPreview();
+      refreshMissingCards();
+    });
+
+    $('#sell-new').addEventListener('click', () => {
+      window.SellStore.addListing(state);
+      save();
+      renderAll();
+      $('#sell-title').focus();
+      toast('เพิ่มสินค้าใหม่แล้ว');
+    });
+
+    $('#sell-delete').addEventListener('click', () => {
+      const cur = draft();
+      const idx = state.sellListings.findIndex((l) => l.id === cur.id);
+      const label = window.SellStore.listingLabel(cur, Math.max(0, idx));
+      if (window.SellStore.hasListingContent(cur) && !confirm(`ลบสินค้า "${label}"?`)) return;
+      window.SellStore.deleteListing(state, cur.id);
+      save();
+      renderAll();
+      toast('ลบสินค้าแล้ว');
+    });
+
     for (const [id, key] of [
       ['#sell-title', 'title'],
       ['#sell-price', 'price'],
       ['#sell-note', 'note'],
     ]) {
       $(id).addEventListener('input', (e) => {
-        draft[key] = e.target.value;
-        saveDraft();
+        draft()[key] = e.target.value;
+        save();
+        if (key === 'title') renderListingPicker();
         schedulePreview();
       });
     }
-    $('#sell-preset').addEventListener('change', (e) => { draft.preset = e.target.value; saveDraft(); schedulePreview(); });
+    $('#sell-preset').addEventListener('change', (e) => { draft().preset = e.target.value; save(); schedulePreview(); });
     $('#sell-sort').addEventListener('change', (e) => {
-      draft.sort = e.target.value;
-      saveDraft();
+      const cur = draft();
+      cur.sort = e.target.value;
+      save();
       renderCards();
       schedulePreview();
-      if (draft.sort.startsWith('cost')) draft.items.forEach((i) => fetchCardInfo(i.code));
+      if (cur.sort.startsWith('cost')) cur.items.forEach((i) => fetchCardInfo(i.code, { silent: true }));
     });
-    $('#sell-theme').addEventListener('change', (e) => { draft.theme = e.target.value; saveDraft(); schedulePreview(); });
-    $('#sell-show-code').addEventListener('change', (e) => { draft.showCode = e.target.checked; saveDraft(); schedulePreview(); });
+    $('#sell-theme').addEventListener('change', (e) => { draft().theme = e.target.value; save(); schedulePreview(); });
+    $('#sell-show-code').addEventListener('change', (e) => { draft().showCode = e.target.checked; save(); schedulePreview(); });
 
     $('#sell-add').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -315,17 +471,19 @@
       const btn = e.target.closest('[data-act]');
       const card = e.target.closest('.sell-card');
       if (!btn || !card) return;
+      const cur = draft();
       const code = card.dataset.code;
-      const item = draft.items.find((i) => i.code === code);
+      const item = cur.items.find((i) => i.code === code);
       if (!item) return;
       if (btn.dataset.act === 'inc') item.qty++;
       else if (btn.dataset.act === 'dec') {
         if (item.qty > 1) item.qty--;
-        else draft.items = draft.items.filter((i) => i.code !== code);
+        else cur.items = cur.items.filter((i) => i.code !== code);
       } else if (btn.dataset.act === 'rm') {
-        draft.items = draft.items.filter((i) => i.code !== code);
+        cur.items = cur.items.filter((i) => i.code !== code);
       }
-      saveDraft();
+      save();
+      renderListingPicker();
       renderCards();
       schedulePreview();
     });
@@ -380,22 +538,27 @@
       const id = e.target.value;
       e.target.value = '';
       if (!id) return;
-      const buy = loadBuyState();
-      const deck = buy && buy.decks.find((d) => d.id === id);
+      const deck = state.decks.find((d) => d.id === id);
       if (!deck || !deck.items.length) { toast('เด็คนี้ยังไม่มีการ์ด'); return; }
-      if (!draft.title) {
-        draft.title = `ขายเด็ค ${deck.name}`;
-        $('#sell-title').value = draft.title;
+      const cur = draft();
+      if (!cur.title) {
+        cur.title = `ขายเด็ค ${deck.name}`;
+        $('#sell-title').value = cur.title;
       }
       addItems(deck.items);
       toast(`ดึงการ์ดจาก "${deck.name}" แล้ว`);
     });
 
     $('#sell-clear').addEventListener('click', () => {
-      if (draft.items.length === 0 && !draft.title && !draft.price && !draft.note) return;
-      if (!confirm('ล้างรายการการ์ดและข้อความในหน้าขายทั้งหมด?')) return;
-      draft = { ...defaultDraft(), preset: draft.preset, sort: draft.sort, theme: draft.theme, showCode: draft.showCode, cards: draft.cards };
-      saveDraft();
+      const cur = draft();
+      if (!window.SellStore.hasListingContent(cur)) return;
+      if (!confirm('ล้างการ์ดและข้อความในสินค้ารายการนี้?')) return;
+      cur.title = '';
+      cur.price = '';
+      cur.note = '';
+      cur.items = [];
+      save();
+      renderListingPicker();
       syncInputs();
       renderCards();
       renderPreview();
@@ -405,10 +568,10 @@
     $('#sell-copy').addEventListener('click', copyImage);
 
     const picker = window.CardPicker.create({
-      getItems: () => draft.items,
+      getItems: () => draft().items,
       onAdd: (card) => {
         if (card.name) {
-          draft.cards[card.code] = {
+          state.cards[card.code] = {
             name: card.name,
             rarity: card.rarity || '',
             image: card.image || '',
@@ -425,10 +588,8 @@
 
   // ---------- init ----------
   try { if (localStorage.getItem(THEME_KEY) === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) { /* ignore */ }
-  populateDeckPicker();
-  syncInputs();
+  if (initial.migrated || initial.sellerMigrated) saveLocal();
   bindEvents();
-  renderCards();
-  draft.items.forEach((i) => fetchCardInfo(i.code));
-  renderPreview();
+  renderAll();
+  initSave();
 })();

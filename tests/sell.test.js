@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { PRESETS, computeGrid, sortCards } = require('../sell-shot.js');
+const SellStore = require('../sell-store.js');
 
 test('ขนาดมาตรฐาน Facebook ครบทั้งแนวตั้ง สี่เหลี่ยม แนวนอน และขยายอัตโนมัติ', () => {
   assert.deepEqual([PRESETS.portrait.width, PRESETS.portrait.height], [1080, 1350]);
@@ -66,4 +67,68 @@ test('sortCards: เรียงตาม Cost (Leader ขึ้นก่อน 
     sortCards(items, cards, 'input').map((i) => i.code),
     items.map((i) => i.code)
   );
+});
+
+test('SellStore: เพิ่มสินค้าใหม่โดยไม่ทับอันเก่า สลับไปมา และลบได้อย่างปลอดภัย', () => {
+  const { state } = SellStore.normalizeState(null, null);
+  assert.equal(state.sellListings.length, 1);
+
+  const first = SellStore.activeListing(state);
+  first.title = 'ขายเด็ค Enel';
+  first.preset = 'square';
+  first.theme = 'light';
+  first.items.push({ code: 'OP05-098', qty: 1 }, { code: 'OP05-100', qty: 4 });
+
+  const second = SellStore.addListing(state);
+  assert.equal(state.sellListings.length, 2);
+  assert.equal(state.currentSellId, second.id);
+  assert.equal(second.title, '');
+  assert.deepEqual(second.items, []);
+  // สืบทอดค่าตั้งค่าการแสดงผลจากอันก่อนหน้า
+  assert.equal(second.preset, 'square');
+  assert.equal(second.theme, 'light');
+
+  second.title = 'ขายแยกใบ P';
+  second.items.push({ code: 'P-084', qty: 2 });
+
+  // สลับกลับไปอันแรก ข้อมูลเดิมอยู่ครบไม่ถูกทับ
+  state.currentSellId = first.id;
+  assert.equal(SellStore.activeListing(state).title, 'ขายเด็ค Enel');
+  assert.equal(SellStore.activeListing(state).items.length, 2);
+  assert.equal(SellStore.listingLabel(first, 0), 'ขายเด็ค Enel (5 ใบ)');
+  assert.equal(SellStore.listingLabel(second, 1), 'ขายแยกใบ P (2 ใบ)');
+
+  // ลบอันแรก → สลับไปอันที่สอง
+  SellStore.deleteListing(state, first.id);
+  assert.equal(state.sellListings.length, 1);
+  assert.equal(SellStore.activeListing(state).id, second.id);
+
+  // ลบอันสุดท้าย → เหลืออันว่างใหม่ 1 อันเสมอ
+  SellStore.deleteListing(state, second.id);
+  assert.equal(state.sellListings.length, 1);
+  assert.equal(SellStore.hasSellContent(state), false);
+});
+
+test('SellStore: ย้ายข้อมูลหน้าขายเก่า (sell.v1) เข้า sellListings โดยไม่กระทบเด็คหน้าซื้อ', () => {
+  const buyState = {
+    decks: [{ id: 'd1', name: 'Imu', items: [{ code: 'OP09-001', qty: 1 }], purchases: [], sellers: [] }],
+    currentDeckId: 'd1',
+    cards: { 'OP09-001': { name: 'Imu' } },
+  };
+  const legacy = {
+    title: 'ขายชุดเดิม',
+    price: '999',
+    note: 'ส่งฟรี',
+    items: [{ code: 'OP05-119', qty: 4 }],
+    cards: { 'OP05-119': { name: 'Luffy' } },
+  };
+  const { state, migrated } = SellStore.normalizeState(buyState, legacy);
+  assert.equal(migrated, true);
+  assert.equal(state.decks[0].name, 'Imu');
+  assert.equal(state.sellListings.length, 1);
+  assert.equal(state.sellListings[0].title, 'ขายชุดเดิม');
+  assert.equal(state.sellListings[0].price, '999');
+  assert.equal(state.cards['OP09-001'].name, 'Imu');
+  assert.equal(state.cards['OP05-119'].name, 'Luffy');
+  assert.equal(SellStore.hasSellContent(state), true);
 });

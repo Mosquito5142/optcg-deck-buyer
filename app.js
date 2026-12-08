@@ -328,7 +328,9 @@
       if (!silent) toast('ดึงข้อมูลการ์ดไม่ได้ ลองใหม่ภายหลัง');
       return;
     }
-    save();
+    // ดึงชื่อ/รูปเบื้องหลัง (silent) เก็บไว้แค่ในเครื่อง ไม่ดันเวลาแก้ไข (editedAt) ไปทับการซื้อขายจากเครื่องอื่น
+    if (silent) saveLocal();
+    else save();
     scheduleRender();
   }
 
@@ -1071,10 +1073,12 @@
       }
     });
 
-    // กลับมาที่แท็บหรือกลับมาออนไลน์ → ดึงของใหม่ / ส่งของค้าง
+    // สลับแท็บออก/ปิดหน้า → ส่งข้อมูลค้างขึ้นเซิร์ฟเวอร์ทันที, กลับมาที่แท็บ/กลับมาออนไลน์ → ดึงของใหม่
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') cloud.sync();
+      if (document.visibilityState === 'hidden') cloud.flush();
+      else if (document.visibilityState === 'visible') cloud.sync();
     });
+    window.addEventListener('pagehide', () => cloud.flush());
     window.addEventListener('online', () => cloud.sync());
   }
 
@@ -1083,17 +1087,19 @@
     if (location.protocol === 'file:') {
       document.querySelectorAll('[data-cloud]').forEach((el) => { el.hidden = true; });
       document.querySelectorAll('.cloud-dot').forEach((d) => { d.dataset.state = 'off'; });
-      cloud = { markDirty() {}, sync() {} };
+      cloud = { markDirty() {}, sync() {}, flush() {} };
+      refreshMissingCards();
       return;
     }
     cloud = window.Cloud.create({
-      // เด็คที่เปิดอยู่เป็นของแต่ละเครื่อง — ส่งขึ้นเซิร์ฟเวอร์เฉพาะข้อมูลที่ย้ายเป็นคนขายต่อเด็คแล้ว
+      // เด็ค/สินค้าที่เปิดอยู่เป็นของแต่ละเครื่อง — ส่งขึ้นเซิร์ฟเวอร์เฉพาะข้อมูลที่ย้ายเป็นคนขายต่อเด็คแล้ว
       getData: () => {
         const keep = state.currentDeckId;
-        const { currentDeckId, ...rest } = state;
+        const keepSell = state.currentSellId;
+        const { currentDeckId, currentSellId, ...rest } = state;
         const { state: next, changed } = window.Sellers.migrate(rest);
         if (changed) {
-          state = { ...next, currentDeckId: keep };
+          state = { ...next, currentDeckId: keep, ...(keepSell ? { currentSellId: keepSell } : {}) };
           saveLocal();
         }
         return next;
@@ -1101,23 +1107,26 @@
       applyData: (data) => {
         if (!isValidState(data)) { toast('ข้อมูลจากเซิร์ฟเวอร์ผิดรูปแบบ ไม่ได้นำมาใช้'); return false; }
         const keep = state.currentDeckId;
+        const keepSell = state.currentSellId;
         const { state: next, changed } = window.Sellers.migrate({ cards: {}, ...data });
         next.currentDeckId = next.decks.some((d) => d.id === keep) ? keep : next.decks[0].id;
+        if (keepSell) next.currentSellId = keepSell;
         state = next;
         saveLocal();
         renderAll();
-        refreshMissingCards();
         return changed;
       },
       // เซิร์ฟเวอร์ยังเป็นลิสต์คนขายกลาง และเวอร์ชันตรงกับเครื่องนี้ → บันทึกชุดที่ย้ายแล้วทับได้
       shouldResave: (data) => window.Sellers.migrate(data).changed,
-      isPristine: () => state.decks.every((d) => (d.sellers || []).length === 0 && d.items.length === 0 && d.purchases.length === 0),
+      isPristine: () => state.decks.every((d) => (d.sellers || []).length === 0 && d.items.length === 0 && d.purchases.length === 0)
+        && !(state.shared && ((state.shared.sellers || []).length > 0 || (state.shared.purchases || []).length > 0))
+        && !(Array.isArray(state.sellListings) && state.sellListings.some((l) => l && ((l.items || []).length > 0 || l.title || l.price || l.note))),
       onStatus: renderSaveStatus,
       onNotice: () => toast('ใช้ข้อมูลล่าสุดจากอีกเครื่อง · ชุดของเครื่องนี้เก็บไว้ในประวัติ'),
     });
     bindSave();
     renderSaveStatus('idle', '');
-    cloud.start();
+    cloud.start().finally(() => refreshMissingCards());
   }
 
   // ---------- export / import ----------
@@ -1260,6 +1269,4 @@
   // เก็บรูปแบบคนขายต่อเด็คไว้ในเครื่องก่อนซิงก์ ยังไม่ markDirty ที่นี่ กันทับข้อมูลที่ใหม่กว่าบนเซิร์ฟเวอร์
   if (loaded.changed) saveLocal();
   initSave();
-  // ดึงชื่อ/รูปของการ์ดที่ยังไม่มีข้อมูลหรือยังไม่มีรูป
-  refreshMissingCards();
 })();

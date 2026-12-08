@@ -19,7 +19,9 @@ function makeServer() {
     down: false,
     status404: false,
     beforeReply: null,
+    lastInit: null,
     async fetch(url, init) {
+      server.lastInit = init;
       if (server.down) throw new TypeError('network down');
       if (server.status404) return { status: 404, json: async () => ({}) };
       const u = new URL(url, 'http://x');
@@ -281,4 +283,46 @@ test('จำเวอร์ชันและงานค้างไว้ข�
   await again.cloud.start();
   assert.deepEqual(server.cloudData(), mkData(6));
   assert.equal(again.last(), 'saved');
+});
+
+test('flush ส่งข้อมูลที่รอ debounce ขึ้นเซิร์ฟเวอร์ทันทีด้วย keepalive และล้าง timer', async () => {
+  const server = makeServer();
+  const a = makeDevice(server, { data: mkData(1) });
+  await a.cloud.start();
+  a.edit(4);
+  assert.equal(a.timers.filter(Boolean).length, 1);
+  assert.deepEqual(server.cloudData(), mkData(1));
+
+  await a.cloud.flush();
+  assert.equal(a.timers.filter(Boolean).length, 0, 'ต้องล้าง debounce timer');
+  assert.equal(server.lastInit.method, 'PUT');
+  assert.equal(server.lastInit.keepalive, true);
+  assert.deepEqual(server.cloudData(), mkData(4));
+  assert.equal(a.last(), 'saved');
+
+  // เรียก flush ซ้ำตอนไม่มีงานค้าง ไม่ต้องส่งซ้ำ
+  const prevCalls = server.fake.db.calls;
+  await a.cloud.flush();
+  assert.equal(server.fake.db.calls, prevCalls);
+});
+
+test('รายการสินค้าในหน้าขาย (sellListings) ซิงก์ข้ามเครื่องไปพร้อมเด็คในหน้าซื้อ', async () => {
+  const server = makeServer();
+  const data = {
+    decks: [{ id: 'd1', name: 'Enel', items: [{ code: 'OP05-098', qty: 1 }], purchases: [], sellers: [] }],
+    cards: {},
+    sellListings: [
+      { id: 's1', title: 'ขายเด็ค Enel', price: '1500', note: '', preset: 'portrait', sort: 'input', theme: 'dark', showCode: false, items: [{ code: 'OP05-098', qty: 1 }] },
+      { id: 's2', title: 'ขายแยกใบ SR', price: '300', note: '', preset: 'square', sort: 'cost', theme: 'light', showCode: true, items: [{ code: 'OP05-119', qty: 4 }] },
+    ],
+  };
+  const pc = makeDevice(server, { data });
+  await pc.cloud.start();
+
+  const phone = makeDevice(server, { pristine: true, data: { decks: [{ id: 'x', name: 'ใหม่', items: [], purchases: [], sellers: [] }], cards: {} } });
+  await phone.cloud.start();
+  assert.equal(phone.data.sellListings.length, 2);
+  assert.equal(phone.data.sellListings[0].title, 'ขายเด็ค Enel');
+  assert.equal(phone.data.sellListings[1].title, 'ขายแยกใบ SR');
+  assert.equal(phone.data.decks[0].name, 'Enel');
 });

@@ -5,6 +5,7 @@
 
   const META_KEY = 'optcg-deck-buyer.save';
   const PUSH_DELAY = 1500;
+  const KEEPALIVE_LIMIT = 60000;
 
   // สถานะ: idle | saving | saved | pending | offline | unavailable | error
   function create(opts) {
@@ -51,14 +52,18 @@
       onStatus(s, d);
     }
 
-    async function call(method, url, body) {
+    async function call(method, url, body, { keepalive = false } = {}) {
       let res;
+      const payload = body ? JSON.stringify(body) : undefined;
+      const init = {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: payload,
+      };
+      // ใช้ keepalive เมื่อขนาดอยู่ในขีดจำกัดเบราว์เซอร์ (~64KB) เพื่อให้ส่งจบแม้ปิดแท็บ/เปลี่ยนหน้า
+      if (keepalive && (!payload || payload.length < KEEPALIVE_LIMIT)) init.keepalive = true;
       try {
-        res = await fetchImpl(url, {
-          method,
-          headers: { 'content-type': 'application/json' },
-          body: body ? JSON.stringify(body) : undefined,
-        });
+        res = await fetchImpl(url, init);
       } catch (_) {
         return { net: true };
       }
@@ -83,10 +88,10 @@
       set('pending');
     }
 
-    async function push() {
+    async function push({ keepalive = false } = {}) {
       const sentRev = rev;
       const restore = restoring;
-      const res = await call('PUT', endpoint, { data: getData(), editedAt: meta.editedAt, baseUpdatedAt: meta.updatedAt, restore });
+      const res = await call('PUT', endpoint, { data: getData(), editedAt: meta.editedAt, baseUpdatedAt: meta.updatedAt, restore }, { keepalive });
       if (res.net || res.status !== 200) { failed(res); return; }
       if (restore) restoring = false;
       if (res.json.result === 'stale') {
@@ -164,6 +169,29 @@
       await sync();
     }
 
+    // ส่งข้อมูลที่ค้างอยู่ขึ้นเซิร์ฟเวอร์ทันที (ใช้ตอนสลับแท็บ/ปิดหน้า เพื่อไม่ให้ข้อมูลหายช่วงรอ debounce)
+    function flush() {
+      if (timer) {
+        clearTimer(timer);
+        timer = null;
+      }
+      if (!meta.dirty || status === 'unavailable') return Promise.resolve();
+      if (running) { rerun = true; return running; }
+      running = (async () => {
+        try {
+          set('saving');
+          await push({ keepalive: true });
+          while (rerun) {
+            rerun = false;
+            await run();
+          }
+        } finally {
+          running = null;
+        }
+      })();
+      return running;
+    }
+
     function start() {
       return sync();
     }
@@ -172,7 +200,7 @@
       return { status, detail, updatedAt: meta.updatedAt, editedAt: meta.editedAt, dirty: meta.dirty };
     }
 
-    return { markDirty, sync, start, getStatus, listHistory, restore };
+    return { markDirty, sync, flush, start, getStatus, listHistory, restore };
   }
 
   const api = { create };
