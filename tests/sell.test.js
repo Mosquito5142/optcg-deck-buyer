@@ -1,7 +1,57 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { PRESETS, computeGrid, sortCards } = require('../sell-shot.js');
+const { PRESETS, computeGrid, computeDeckLayout, contentFrame, isLeaderCard, sortCards } = require('../sell-shot.js');
 const SellStore = require('../sell-store.js');
+
+const PRESET_LIST = [PRESETS.portrait, PRESETS.square, PRESETS.landscape, PRESETS.auto];
+
+function layoutFor(preset, leaderCount, mainCount, extra = {}) {
+  const frame = contentFrame(preset, {
+    note: extra.note !== false,
+    showCode: !!extra.showCode,
+    hasHeader: true,
+  });
+  const layout = computeDeckLayout({
+    leaderCount,
+    mainCount,
+    areaW: frame.areaW,
+    areaH: frame.areaH,
+    fixedHeight: frame.fixedHeight,
+    gap: frame.gap,
+    labelH: frame.labelH,
+    presetId: preset.id,
+    showCode: !!extra.showCode,
+  });
+  return { frame, layout };
+}
+
+function assertFits(preset, leaderCount, mainCount, extra) {
+  const { frame, layout } = layoutFor(preset, leaderCount, mainCount, extra);
+  const tag = `${preset.id} L=${leaderCount} M=${mainCount}${extra && extra.showCode ? ' code' : ''}`;
+  if (leaderCount <= 0) {
+    assert.equal(layout.mode, 'full', tag);
+    assert.equal(layout.leader, null, tag);
+    assert.ok(layout.main.gridW <= frame.areaW + 1, tag);
+    if (frame.fixedHeight && mainCount > 0) assert.ok(layout.main.gridH <= frame.areaH + 1, tag);
+    return layout;
+  }
+  assert.ok(layout.mode === 'split' || layout.mode === 'leaders', tag);
+  assert.equal(layout.leader.count, leaderCount, tag);
+  assert.ok(layout.leader.cols >= 1 && layout.leader.cols * layout.leader.rows >= leaderCount, tag);
+  assert.ok(layout.leader.cardW > 0 && layout.leader.cardH > 0, tag);
+  const usedW = layout.leader.gridW + layout.gutter + (mainCount > 0 ? layout.main.gridW : 0);
+  assert.ok(usedW <= frame.areaW + 1, `${tag}: usedW ${usedW} > ${frame.areaW}`);
+  if (frame.fixedHeight) {
+    assert.ok(layout.leader.gridH <= frame.areaH + 1, `${tag}: leaderH ${layout.leader.gridH} > ${frame.areaH}`);
+    if (mainCount > 0) assert.ok(layout.main.gridH <= frame.areaH + 1, `${tag}: mainH ${layout.main.gridH} > ${frame.areaH}`);
+  }
+  if (mainCount > 0) {
+    assert.equal(layout.mode, 'split', tag);
+    assert.ok(layout.main.cols * layout.main.rows >= mainCount, tag);
+    assert.ok(layout.gutter > 0, tag);
+  }
+  return layout;
+}
 
 test('ขนาดมาตรฐาน Facebook ครบทั้งแนวตั้ง สี่เหลี่ยม แนวนอน และขยายอัตโนมัติ', () => {
   assert.deepEqual([PRESETS.portrait.width, PRESETS.portrait.height], [1080, 1350]);
@@ -31,6 +81,94 @@ test('computeGrid แบบขยายความสูงอัตโนม�
   assert.ok(g2.gridW <= 1128);
   assert.ok(g2.gridH > g1.gridH);
   assert.equal(computeGrid({ count: 0, areaW: 1000, areaH: 1000, fixedHeight: true }).rows, 0);
+});
+
+test('isLeaderCard รองรับ type, category และ isLeader', () => {
+  assert.equal(isLeaderCard({ type: 'Leader' }), true);
+  assert.equal(isLeaderCard({ type: ' leader ' }), true);
+  assert.equal(isLeaderCard({ category: 'Leader' }), true);
+  assert.equal(isLeaderCard({ type: 'Character', category: 'Leader' }), true);
+  assert.equal(isLeaderCard({ isLeader: true, type: 'Character' }), true);
+  assert.equal(isLeaderCard({ type: 'Character', isLeader: false }), false);
+  assert.equal(isLeaderCard({ category: 'Character' }), false);
+  assert.equal(isLeaderCard({}), false);
+  assert.equal(isLeaderCard(null), false);
+});
+
+test('computeDeckLayout: 0 Leader เป็นกริดเต็มพื้นที่เท่ากับ computeGrid ทุก preset', () => {
+  for (const preset of PRESET_LIST) {
+    const { frame, layout } = layoutFor(preset, 0, 17);
+    const grid = computeGrid({
+      count: 17,
+      areaW: frame.areaW,
+      areaH: frame.areaH,
+      fixedHeight: frame.fixedHeight,
+      gap: frame.gap,
+      labelH: frame.labelH,
+    });
+    assert.equal(layout.mode, 'full', preset.id);
+    assert.equal(layout.leader, null, preset.id);
+    assert.equal(layout.gutter, 0, preset.id);
+    assert.equal(layout.main.cols, grid.cols, preset.id);
+    assert.equal(layout.main.cardW, grid.cardW, preset.id);
+    assert.equal(layout.main.gridW, grid.gridW, preset.id);
+    assert.equal(layout.main.gridH, grid.gridH, preset.id);
+    assertFits(preset, 0, 17);
+  }
+});
+
+test('computeDeckLayout: 1 Leader อยู่โซนซ้ายและใหญ่กว่าการ์ดหลักทุก preset', () => {
+  for (const preset of PRESET_LIST) {
+    const layout = assertFits(preset, 1, 16);
+    assert.equal(layout.leader.cols, 1, preset.id);
+    assert.equal(layout.leader.rows, 1, preset.id);
+    assert.ok(layout.leader.cardW > layout.main.cardW, `${preset.id}: leader ${layout.leader.cardW} <= main ${layout.main.cardW}`);
+    assert.ok(layout.leader.spec.nameH > 0, preset.id);
+    assertFits(preset, 1, 16, { showCode: true });
+  }
+});
+
+test('computeDeckLayout: 2 Leader ย่อเล็กลงและยังไม่ล้นทุก preset', () => {
+  for (const preset of PRESET_LIST) {
+    const one = layoutFor(preset, 1, 16).layout;
+    const two = assertFits(preset, 2, 16);
+    assert.ok(two.leader.cardW < one.leader.cardW, `${preset.id}: 2=${two.leader.cardW} 1=${one.leader.cardW}`);
+    if (preset.id === 'landscape') {
+      assert.equal(two.leader.cols, 2, preset.id);
+      assert.equal(two.leader.rows, 1, preset.id);
+    } else {
+      assert.equal(two.leader.cols, 1, preset.id);
+      assert.equal(two.leader.rows, 2, preset.id);
+    }
+    assert.ok(two.leader.cardW > two.main.cardW * 0.9, `${preset.id}: leader ${two.leader.cardW} main ${two.main.cardW}`);
+  }
+});
+
+test('computeDeckLayout: 4+ Leader จัดกริดย่อย ย่อต่อเนื่อง และไม่ล้นทุก preset', () => {
+  for (const preset of PRESET_LIST) {
+    const two = layoutFor(preset, 2, 16).layout;
+    const four = assertFits(preset, 4, 16);
+    const six = assertFits(preset, 6, 12);
+    const eight = assertFits(preset, 8, 10);
+    assert.ok(four.leader.cols >= 2, `${preset.id}: cols ${four.leader.cols}`);
+    assert.equal(four.leader.cols, 2, preset.id);
+    assert.ok(four.leader.cardW < two.leader.cardW, `${preset.id}: 4=${four.leader.cardW} 2=${two.leader.cardW}`);
+    assert.ok(six.leader.cardW < four.leader.cardW, `${preset.id}: 6=${six.leader.cardW} 4=${four.leader.cardW}`);
+    assert.ok(eight.leader.cardW <= six.leader.cardW, `${preset.id}: 8=${eight.leader.cardW} 6=${six.leader.cardW}`);
+    assert.ok(four.leader.gridW + four.gutter < layoutFor(preset, 4, 16).frame.areaW, preset.id);
+  }
+});
+
+test('computeDeckLayout: ไม่มี Leader กับมีแต่ Leader ไม่ทำให้กริดหลักล้น และธีมไม่กระทบขนาด', () => {
+  for (const preset of PRESET_LIST) {
+    const solo = assertFits(preset, 1, 0);
+    assert.equal(solo.mode, 'leaders', preset.id);
+    assert.equal(solo.gutter, 0, preset.id);
+    assert.ok(solo.leader.gridW <= layoutFor(preset, 1, 0).frame.areaW, preset.id);
+    const many = assertFits(preset, 4, 0);
+    assert.equal(many.mode, 'leaders', preset.id);
+    assert.ok(many.leader.cardW < solo.leader.cardW, preset.id);
+  }
 });
 
 test('sortCards: เรียงตาม Cost (Leader ขึ้นก่อน → Cost น้อย→มาก / มาก→น้อย) และเรียงตามชุด OP', () => {

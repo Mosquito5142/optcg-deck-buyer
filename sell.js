@@ -142,12 +142,19 @@
       preset: cur.preset,
       theme: cur.theme,
       showCode: cur.showCode,
-      cards: sortedItems().map((i) => ({
-        code: i.code,
-        name: cardName(i.code),
-        qty: i.qty,
-        sources: canvasSources(i.code),
-      })),
+      cards: sortedItems().map((i) => {
+        const info = state.cards[i.code] || {};
+        return {
+          code: i.code,
+          name: cardName(i.code),
+          qty: i.qty,
+          sources: canvasSources(i.code),
+          // ส่งชนิดการ์ดให้ตัววาดรูปแยก Leader (type / category / isLeader)
+          type: info.type || '',
+          category: info.category || '',
+          isLeader: info.isLeader === true,
+        };
+      }),
     };
   }
 
