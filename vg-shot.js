@@ -1,0 +1,457 @@
+// วาดรูปปกขายเด็ค Cardfight!! Vanguard (ค่าเริ่มต้น 1080×1080 ธีมสว่างแบบ Shopee)
+(function (root) {
+  'use strict';
+
+  const Core = typeof module !== 'undefined' && module.exports ? require('./vg-core.js') : root.VgCore;
+  const FONT = '"Sarabun", "Leelawadee UI", "Noto Sans Thai", system-ui, sans-serif';
+
+  const THEMES = {
+    dark: {
+      bg: '#10131a',
+      cardBg1: '#252a36',
+      cardBg2: '#1b1f29',
+      accent: '#ef4a3c',
+      priceBg: '#ef4a3c',
+      priceFg: '#ffffff',
+      text: '#f4f6fb',
+      muted: '#9aa3b5',
+      border: 'rgba(255,255,255,0.16)',
+      footBg: 'rgba(255,255,255,0.05)',
+      eraBg: '#3d6adf',
+      eraFg: '#ffffff',
+      clanBg: 'rgba(255,255,255,0.08)',
+      clanFg: '#d7e2ff',
+      clanBorder: 'rgba(255,255,255,0.22)',
+      gzoneBg: 'rgba(61,106,223,0.18)',
+      gzoneFg: '#d7e2ff',
+      chip: 'rgba(8,12,20,0.82)',
+    },
+    light: {
+      bg: '#f5f6f8',
+      cardBg1: '#e7ebf2',
+      cardBg2: '#d5dbe6',
+      accent: '#d93829',
+      priceBg: '#d93829',
+      priceFg: '#ffffff',
+      text: '#14171f',
+      muted: '#5c6578',
+      border: 'rgba(20,24,33,0.14)',
+      footBg: 'rgba(20,24,33,0.04)',
+      eraBg: '#1e3a6e',
+      eraFg: '#ffffff',
+      clanBg: '#ffffff',
+      clanFg: '#1e3a6e',
+      clanBorder: 'rgba(30,58,110,0.28)',
+      gzoneBg: '#e6eef8',
+      gzoneFg: '#1e3a6e',
+      chip: 'rgba(10,12,16,0.86)',
+    },
+  };
+
+  function roundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function ellipsize(ctx, text, max) {
+    const value = String(text || '');
+    if (max <= 0) return '';
+    if (ctx.measureText(value).width <= max) return value;
+    let t = value;
+    while (t.length > 1 && ctx.measureText(`${t}…`).width > max) t = t.slice(0, -1);
+    return `${t}…`;
+  }
+
+  function wrap(ctx, text, max, lines) {
+    const out = [];
+    let line = '';
+    const chars = Array.from(String(text || ''));
+    chars.forEach((ch) => {
+      if (ctx.measureText(line + ch).width > max && line) {
+        out.push(line);
+        line = ch;
+      } else line += ch;
+    });
+    if (line) out.push(line);
+    if (out.length > lines) {
+      out.length = lines;
+      out[lines - 1] = ellipsize(ctx, out[lines - 1], max);
+    }
+    return out;
+  }
+
+  function loadImage(srcs) {
+    return new Promise((resolve) => {
+      const list = (srcs || []).filter(Boolean);
+      const next = () => {
+        const src = list.shift();
+        if (!src) { resolve(null); return; }
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = next;
+        img.src = src;
+      };
+      next();
+    });
+  }
+
+  function drawPill(ctx, text, x, y, h, bg, fg, border, maxRight) {
+    const size = Math.max(11, h - 14);
+    ctx.font = `700 ${size}px ${FONT}`;
+    const maxW = Math.max(36, maxRight - x);
+    const label = ellipsize(ctx, text, maxW - 18);
+    const w = Math.min(maxW, Math.ceil(ctx.measureText(label).width + 18));
+    ctx.fillStyle = bg;
+    roundRect(ctx, x, y, w, h, h / 2);
+    ctx.fill();
+    if (border) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + 9, y + h / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
+    return x + w;
+  }
+
+  function paintCard(ctx, theme, img, card, x, y, cardW, cardH, { chip } = {}) {
+    const radius = Math.max(4, Math.round(cardW * 0.06));
+    ctx.save();
+    roundRect(ctx, x, y, cardW, cardH, radius);
+    ctx.clip();
+    if (img && img.width) {
+      if (img.width > img.height * 1.05) {
+        ctx.save();
+        ctx.translate(x + cardW / 2, y + cardH / 2);
+        ctx.rotate(-Math.PI / 2);
+        ctx.drawImage(img, -cardH / 2, -cardW / 2, cardH, cardW);
+        ctx.restore();
+      } else {
+        ctx.drawImage(img, x, y, cardW, cardH);
+      }
+    } else {
+      const g = ctx.createLinearGradient(x, y, x + cardW, y + cardH);
+      g.addColorStop(0, theme.cardBg1);
+      g.addColorStop(1, theme.cardBg2);
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, cardW, cardH);
+      ctx.fillStyle = theme.text;
+      ctx.textAlign = 'center';
+      const fSize = Math.max(10, Math.min(18, Math.round(cardW * 0.11)));
+      ctx.font = `700 ${fSize}px ${FONT}`;
+      const lines = wrap(ctx, card.name || card.code, cardW - 12, 3);
+      lines.forEach((line, i) => {
+        ctx.fillText(line, x + cardW / 2, y + cardH / 2 + (i - (lines.length - 1) / 2) * (fSize + 2));
+      });
+      ctx.textAlign = 'left';
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 1;
+    roundRect(ctx, x + 0.5, y + 0.5, cardW - 1, cardH - 1, radius);
+    ctx.stroke();
+
+    if (chip) {
+      const cSize = Math.max(10, Math.min(14, Math.round(cardW * 0.13)));
+      ctx.font = `800 ${cSize}px ${FONT}`;
+      const cw = ctx.measureText(chip).width + cSize * 0.9;
+      const ch = cSize + 8;
+      ctx.fillStyle = theme.eraBg;
+      roundRect(ctx, x + 4, y + 4, cw, ch, 6);
+      ctx.fill();
+      ctx.fillStyle = theme.eraFg;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(chip, x + 4 + cSize * 0.45, y + 4 + ch / 2 + 0.5);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    const qtyText = `×${card.qty || 1}`;
+    const qSize = Math.max(11, Math.min(22, Math.round(cardW * 0.16)));
+    ctx.font = `800 ${qSize}px ${FONT}`;
+    const qw = ctx.measureText(qtyText).width + qSize * 0.9;
+    const qh = qSize + 8;
+    const qx = x + cardW - qw - 4;
+    const qy = y + cardH - qh - 4;
+    ctx.fillStyle = theme.chip;
+    roundRect(ctx, qx, qy, qw, qh, 6);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(qtyText, qx + qSize * 0.42, qy + qh / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  function drawCode(ctx, theme, code, x, y, cardW, cardH) {
+    const size = Math.max(9, Math.min(12, Math.round(cardW * 0.09)));
+    ctx.fillStyle = theme.muted;
+    ctx.font = `600 ${size}px ui-monospace, Consolas, monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(ellipsize(ctx, code, cardW), x + cardW / 2, y + cardH + size + 2);
+    ctx.textAlign = 'left';
+  }
+
+  function drawHeroCaption(ctx, theme, card, x, y, w, spec) {
+    const name = String((card && (card.name || card.code)) || '').trim();
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = theme.text;
+    ctx.font = `800 ${spec.nameSize}px ${FONT}`;
+    const lines = wrap(ctx, name, Math.max(8, w - 4), spec.lines);
+    let cursor = y + spec.topGap;
+    lines.forEach((line) => {
+      ctx.fillText(line, x + w / 2, cursor);
+      cursor += spec.nameSize + 3;
+    });
+    if (spec.barH) {
+      const widest = lines.reduce((max, line) => Math.max(max, ctx.measureText(line).width), 0);
+      const barW = Math.max(16, Math.min(w * 0.42, widest * 0.55));
+      ctx.fillStyle = theme.accent;
+      roundRect(ctx, x + (w - barW) / 2, cursor + spec.barGap, barW, spec.barH, spec.barH);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawHeroShadow(ctx, themeName, x, y, cardW, cardH) {
+    const radius = Math.max(4, Math.round(cardW * 0.06));
+    ctx.save();
+    ctx.shadowColor = themeName === 'light' ? 'rgba(20, 24, 32, 0.22)' : 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = Math.max(8, Math.round(cardW * 0.05));
+    ctx.shadowOffsetY = Math.max(3, Math.round(cardW * 0.02));
+    ctx.fillStyle = themeName === 'light' ? '#d5d8e0' : '#0a0c10';
+    roundRect(ctx, x, y, cardW, cardH, radius);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function gradeChip(card) {
+    if (Core.isTrigger(card) && Number(card.grade) === 0) return 'TR';
+    if (card.grade == null || card.grade === '') return '';
+    return `G${card.grade}`;
+  }
+
+  function drawBand(ctx, theme, band, cards, images, originX, originY, alignW, showCode, labelH) {
+    let y = originY;
+    if (band.rowLabelH && band.label) {
+      ctx.fillStyle = theme.muted;
+      ctx.font = `700 ${Math.max(11, band.rowLabelH - 3)}px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(band.label, originX, originY + band.rowLabelH - 4);
+      y += band.rowLabelH;
+    }
+    const rowW = band.gridW;
+    const x0 = originX + Math.max(0, Math.round((alignW - rowW) / 2));
+    cards.forEach((card, i) => {
+      const col = i % band.cols;
+      const row = Math.floor(i / band.cols);
+      const x = x0 + col * (band.cardW + band.gap);
+      const yy = y + row * (band.cardH + labelH + band.gap);
+      paintCard(ctx, theme, images[i], card, x, yy, band.cardW, band.cardH, { chip: gradeChip(card) });
+      if (showCode) drawCode(ctx, theme, card.code, x, yy, band.cardW, band.cardH);
+    });
+  }
+
+  // options: { title, price, note, preset, theme, showCode, eraLabel, clan, cards }
+  async function renderCanvas(options) {
+    const preset = Core.PRESETS[options.preset] || Core.PRESETS.square;
+    const themeName = options.theme === 'dark' ? 'dark' : 'light';
+    const theme = THEMES[themeName];
+    const cards = options.cards || [];
+    const showCode = !!options.showCode;
+    const noteText = String(options.note || '').trim();
+    const frame = Core.contentFrame(preset, { note: !!noteText, showCode });
+    const grouped = Core.splitDeck(cards);
+    const bands = Core.mainBands(grouped.main);
+    const layout = Core.computeVgLayout({
+      heroCount: grouped.heroes.length,
+      mainBands: bands.map((band) => ({ id: band.id, label: band.label, grade: band.grade, count: band.count })),
+      gCount: grouped.gzone.length,
+      areaW: frame.areaW,
+      areaH: frame.areaH,
+      fixedHeight: frame.fixedHeight,
+      gap: frame.gap,
+      labelH: frame.labelH,
+      presetId: preset.id,
+    });
+
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
+      try {
+        await document.fonts.load(`800 32px ${FONT}`);
+        await document.fonts.ready;
+      } catch (_) { /* ใช้ฟอนต์สำรองได้ */ }
+    }
+
+    const gBlock = layout.gzone ? layout.gzoneGap + layout.gzone.bandH : 0;
+    const actualUpper = Math.max(layout.hero ? layout.hero.gridH : 0, layout.main && layout.main.gridH ? layout.main.gridH : 0);
+    const blockH = actualUpper + gBlock;
+    const height = frame.fixedHeight
+      ? preset.height
+      : Math.max(420, frame.headH + blockH + frame.footH + 20);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = frame.width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, frame.width, height);
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(0, 0, frame.width, 6);
+
+    const priceText = String(options.price || '').trim();
+    let priceBoxW = 0;
+    if (priceText) {
+      const pSize = preset.id === 'landscape' ? 26 : 32;
+      ctx.font = `800 ${pSize}px ${FONT}`;
+      const pw = ctx.measureText(priceText).width + 32;
+      const ph = pSize + 18;
+      const px = frame.width - frame.pad - pw;
+      const py = Math.round((frame.headH - ph) / 2);
+      priceBoxW = pw + 16;
+      ctx.fillStyle = theme.priceBg;
+      roundRect(ctx, px, py, pw, ph, 12);
+      ctx.fill();
+      ctx.fillStyle = theme.priceFg;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(priceText, px + 16, py + ph / 2 + 1);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    const title = String(options.title || '').trim() || 'ขายเด็ค Cardfight!! Vanguard';
+    const titleSize = preset.id === 'landscape' ? 26 : 32;
+    ctx.fillStyle = theme.text;
+    ctx.font = `800 ${titleSize}px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(ellipsize(ctx, title, frame.width - frame.pad * 2 - priceBoxW), frame.pad, preset.id === 'landscape' ? 38 : 46);
+
+    const totalQty = cards.reduce((sum, card) => sum + (Number(card.qty) || 0), 0);
+    const countText = cards.length ? `${totalQty} ใบ · ${cards.length} แบบ` : '';
+    const badgeY = preset.id === 'landscape' ? 50 : 62;
+    const badgeH = preset.id === 'landscape' ? 24 : 28;
+    const maxRight = frame.width - frame.pad - priceBoxW;
+    let cursor = frame.pad;
+    const eraText = String(options.eraLabel || '').trim();
+    const clanText = String(options.clan || '').trim();
+    if (eraText) cursor = drawPill(ctx, eraText, cursor, badgeY, badgeH, theme.eraBg, theme.eraFg, null, maxRight) + 8;
+    if (clanText && cursor < maxRight - 36) {
+      cursor = drawPill(ctx, clanText, cursor, badgeY, badgeH, theme.clanBg, theme.clanFg, theme.clanBorder, maxRight) + 8;
+    }
+    if (countText && cursor < maxRight - 24) {
+      ctx.fillStyle = theme.muted;
+      ctx.font = `600 ${preset.id === 'landscape' ? 14 : 16}px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ellipsize(ctx, countText, maxRight - cursor), cursor, badgeY + badgeH / 2);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    const sequence = [...grouped.heroes, ...grouped.main, ...grouped.gzone];
+    const images = await Promise.all(sequence.map((card) => loadImage(card.sources)));
+    let imageAt = 0;
+    const take = (list) => {
+      const slice = images.slice(imageAt, imageAt + list.length);
+      imageAt += list.length;
+      return slice;
+    };
+    const heroImages = take(grouped.heroes);
+    const mainImages = take(grouped.main);
+    const gImages = take(grouped.gzone);
+
+    const contentTop = frame.headH + (frame.fixedHeight ? 0 : 8);
+    const room = frame.fixedHeight ? frame.areaH : blockH;
+    const top = contentTop + (frame.fixedHeight ? Math.max(0, Math.round((room - blockH) / 2)) : 0);
+    const { pad, width } = frame;
+
+    if (layout.hero && grouped.heroes.length) {
+      const hero = layout.hero;
+      const heroX = grouped.main.length ? pad : Math.round((width - hero.gridW) / 2);
+      if (grouped.heroes.length === 1) drawHeroShadow(ctx, themeName, heroX, top, hero.cardW, hero.cardH);
+      grouped.heroes.forEach((card, i) => {
+        const col = i % hero.cols;
+        const row = Math.floor(i / hero.cols);
+        const x = heroX + col * (hero.cardW + hero.gap);
+        const y = top + row * (hero.cardH + hero.nameH + hero.gap);
+        paintCard(ctx, theme, heroImages[i], card, x, y, hero.cardW, hero.cardH);
+        drawHeroCaption(ctx, theme, card, x, y + hero.cardH, hero.cardW, hero.spec);
+      });
+    }
+
+    if (layout.main && layout.main.bands && layout.main.bands.length) {
+      const mainAreaX = layout.hero && grouped.heroes.length ? pad + layout.hero.gridW + layout.gutter : pad;
+      const mainAreaW = width - pad - mainAreaX;
+      const mainX = mainAreaX + Math.max(0, Math.round((mainAreaW - layout.main.gridW) / 2));
+      let y = top;
+      let cardFrom = 0;
+      layout.main.bands.forEach((band, index) => {
+        if (index > 0) y += band.gap;
+        const slice = grouped.main.slice(cardFrom, cardFrom + band.count);
+        const pics = mainImages.slice(cardFrom, cardFrom + band.count);
+        drawBand(ctx, theme, band, slice, pics, mainX, y, layout.main.gridW, showCode, frame.labelH);
+        y += band.gridH;
+        cardFrom += band.count;
+      });
+    }
+
+    if (layout.gzone && grouped.gzone.length) {
+      const zone = layout.gzone;
+      const bandX = pad;
+      const bandW = width - pad * 2;
+      const bandY = top + actualUpper + layout.gzoneGap;
+      ctx.fillStyle = theme.gzoneBg;
+      roundRect(ctx, bandX, bandY, bandW, zone.bandH, 14);
+      ctx.fill();
+      ctx.fillStyle = theme.gzoneFg;
+      ctx.font = `800 ${preset.id === 'landscape' ? 12 : 14}px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('G-ZONE', bandX + 14, bandY + 16);
+      const gridX = bandX + Math.max(0, Math.round((bandW - zone.gridW) / 2));
+      const gridY = bandY + zone.titleH;
+      grouped.gzone.forEach((card, i) => {
+        const col = i % zone.bands[0].cols;
+        const row = Math.floor(i / zone.bands[0].cols);
+        const x = gridX + col * (zone.cardW + zone.bands[0].gap);
+        const y = gridY + row * (zone.cardH + frame.labelH + zone.bands[0].gap);
+        paintCard(ctx, theme, gImages[i], card, x, y, zone.cardW, zone.cardH);
+        if (showCode) drawCode(ctx, theme, card.code, x, y, zone.cardW, zone.cardH);
+      });
+    }
+
+    if (noteText) {
+      ctx.fillStyle = theme.footBg;
+      ctx.fillRect(0, height - frame.footH, width, frame.footH);
+      ctx.fillStyle = theme.text;
+      ctx.font = `600 ${preset.id === 'landscape' ? 16 : 18}px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(ellipsize(ctx, noteText, width - pad * 2), pad, height - frame.footH / 2);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    canvas.dataset.ready = '1';
+    return canvas;
+  }
+
+  async function renderBlob(options, type = 'image/jpeg', quality = 0.92) {
+    const canvas = await renderCanvas(options);
+    return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  }
+
+  const api = { THEMES, renderCanvas, renderBlob, loadImage };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.VgShot = api;
+})(typeof window !== 'undefined' ? window : globalThis);

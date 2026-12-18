@@ -536,3 +536,25 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- หน้าปก Vanguard (vanguard.html) ---------- */
+.vg-search { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.vg-search input { width: 100%; }
+.vg-results {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px; max-height: 320px; overflow: auto; margin-top: 10px;
+}
+.vg-hit {
+  display: flex; flex-direction: column; gap: 4px; text-align: left;
+  padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2);
+  cursor: pointer; color: inherit; font: inherit;
+}
+.vg-hit img, .vg-hit-fallback { width: 100%; aspect-ratio: 63 / 91; object-fit: cover; border-radius: 4px; background: var(--bg); }
+.vg-hit b, .vg-hit small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vg-hit b { font-size: 11px; font-weight: 700; }
+.vg-hit small { font-size: 10px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+.vg-zone-label { margin: 12px 0 6px; font-size: 12px; letter-spacing: .04em; color: var(--muted); text-transform: none; }
+#vg-cards .sell-card-ctrl { flex-wrap: wrap; justify-content: flex-end; }
+.sell-card.is-hero { outline: 2px solid var(--accent); }
+.sell-card.is-gzone { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.sell-card .art img { width: 100%; height: 100%; object-fit: cover; display: block; }

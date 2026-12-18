@@ -1,0 +1,346 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  PRESETS,
+  eraOf,
+  inferEra,
+  isGZone,
+  isTrigger,
+  splitDeck,
+  sortMain,
+  mainBands,
+  parseDeckText,
+  contentFrame,
+  computeVgLayout,
+} = require('../vg-core.js');
+const { handleSearch, handleDeck } = require('../api/_vg.js');
+const { handleImage } = require('../api/_image.js');
+
+const PRESET_LIST = [PRESETS.portrait, PRESETS.square, PRESETS.landscape, PRESETS.auto];
+
+function layoutFor(preset, heroCount, bands, gCount, extra = {}) {
+  const frame = contentFrame(preset, { note: extra.note !== false, showCode: !!extra.showCode });
+  const layout = computeVgLayout({
+    heroCount,
+    mainBands: bands,
+    gCount,
+    areaW: frame.areaW,
+    areaH: frame.areaH,
+    fixedHeight: frame.fixedHeight,
+    gap: frame.gap,
+    labelH: frame.labelH,
+    presetId: preset.id,
+  });
+  return { frame, layout };
+}
+
+function assertFits(preset, heroCount, bands, gCount, extra) {
+  const { frame, layout } = layoutFor(preset, heroCount, bands, gCount, extra);
+  const mainCount = (bands || []).reduce((sum, band) => sum + band.count, 0);
+  const tag = `${preset.id} H=${heroCount} M=${mainCount} G=${gCount}`;
+  const usedUpper = Math.max(layout.hero ? layout.hero.gridH : 0, layout.main.gridH || 0);
+  if (frame.fixedHeight) {
+    const gBlock = layout.gzone ? layout.gzoneGap + layout.gzone.bandH : 0;
+    assert.ok(usedUpper + gBlock <= frame.areaH + 1, `${tag}: block ${usedUpper + gBlock} > ${frame.areaH}`);
+    if (layout.hero) assert.ok(layout.hero.gridH <= layout.upperH + 1, tag);
+    if (mainCount > 0) assert.ok(layout.main.gridH <= layout.upperH + 1, tag);
+  }
+  if (layout.hero) {
+    assert.ok(layout.hero.cardW > 0 && layout.hero.cardH > 0, tag);
+    assert.ok(layout.hero.cols * layout.hero.rows >= heroCount, tag);
+    assert.ok(layout.hero.gridW <= frame.areaW + 1, tag);
+  }
+  if (mainCount > 0) {
+    assert.ok(layout.main.gridW <= frame.areaW + 1, tag);
+    assert.ok(layout.main.bands.reduce((sum, band) => sum + band.count, 0) >= mainCount, tag);
+    if (layout.hero) {
+      assert.ok(layout.hero.gridW + layout.gutter + layout.main.gridW <= frame.areaW + 1, `${tag}: width`);
+    }
+  }
+  if (gCount > 0) {
+    assert.ok(layout.gzone, tag);
+    assert.ok(layout.gzone.bandH > 0 && layout.gzone.cardW > 0, tag);
+    assert.ok(layout.gzone.gridW <= frame.areaW + 1, tag);
+    assert.equal(layout.gzone.label, 'G-ZONE', tag);
+  } else {
+    assert.equal(layout.gzone, null, tag);
+  }
+  return layout;
+}
+
+const GRADE_BANDS = [
+  { id: 'g3', label: 'G3', grade: 3, count: 4 },
+  { id: 'g2', label: 'G2', grade: 2, count: 4 },
+  { id: 'g1', label: 'G1', grade: 1, count: 4 },
+  { id: 'g0', label: 'G0 · Trigger', grade: 0, count: 4 },
+];
+
+test('ยุคการ์ด: ตัด BT01–BT09 และรับ BT10–BT17, G, V, D/DZ ตามชุด', () => {
+  for (let n = 1; n <= 9; n += 1) assert.equal(eraOf(`BT0${n}/001EN`), null, `BT0${n}`);
+  for (let n = 1; n <= 5; n += 1) assert.equal(eraOf(`EB0${n}/001`), null, `EB0${n}`);
+  assert.equal(eraOf('TD07/001EN'), null);
+  assert.equal(eraOf('BT18/001EN'), null);
+  assert.equal(eraOf('FC02/S05EN'), null);
+
+  for (let n = 10; n <= 15; n += 1) assert.equal(eraOf(`BT${n}/001EN`).id, 'break-ride');
+  assert.equal(eraOf('BT16/001EN').id, 'legion');
+  assert.equal(eraOf('BT17/004').id, 'legion');
+  assert.equal(eraOf('EB06/001').id, 'break-ride');
+  assert.equal(eraOf('EB10/012EN').id, 'break-ride');
+  assert.equal(eraOf('EB11/001').id, 'legion');
+  assert.equal(eraOf('EB12/008EN').id, 'legion');
+  assert.equal(eraOf('TD08/001').id, 'break-ride');
+  assert.equal(eraOf('TD13/001EN').id, 'break-ride');
+  assert.equal(eraOf('TD14/002').id, 'legion');
+  assert.equal(eraOf('TD17/001EN').id, 'legion');
+
+  for (const code of ['G-BT01/001EN', 'G-CB01/001', 'G-EB01/001EN', 'G-TD01/002EN', 'G-FC01/001', 'G-LD01/001', 'G-CHB01/001EN', 'G-TCB01/001']) {
+    assert.equal(eraOf(code).id, 'g-era', code);
+  }
+  for (const code of ['V-BT01/001EN', 'V-EB07/003EN', 'V-SS01/001', 'V-TD09/001EN', 'V-PR/0012EN']) {
+    assert.equal(eraOf(code).id, 'v-series', code);
+  }
+  for (const code of ['D-BT01/001EN', 'D-TD01/001', 'D-SS01/001EN', 'D-LBT01/001', 'D-VS01/036EN', 'DZ-BT07/001EN', 'DZ-TD01/001', 'DZ-SS01/001EN', 'DZ-LBT01/001']) {
+    assert.equal(eraOf(code).id, 'd-standard', code);
+  }
+  assert.equal(eraOf('bt10/001en').label, 'ภาค 3 · Break Ride');
+  assert.equal(eraOf('G-BT01/004EN').label, 'ภาค 5 · G Era');
+  assert.equal(eraOf('DZ-BT01/001EN').label, 'ภาค D · Standard');
+});
+
+test('เรียงเกรด G3 → G2 → G1 → G0 และแยก Hero / เด็คหลัก / G-Zone', () => {
+  const cards = [
+    { code: 'TR', grade: 0, kind: 2, trigger: true },
+    { code: 'G3', grade: 3, kind: 1, hero: true },
+    { code: 'G1', grade: 1, kind: 1 },
+    { code: 'G2', grade: 2, kind: 1 },
+    { code: 'ST', grade: 0, kind: 1 },
+    { code: 'STRIDE', grade: 4, kind: 3, era: 'g-era' },
+    { code: 'DZ4', codeName: 'DZ-BT17/010EN', grade: 4, kind: 1, era: 'd-standard' },
+    { code: 'MATE', grade: 3, kind: 1, hero: true },
+  ];
+  cards[6].code = 'DZ-BT17/010EN';
+  assert.equal(isGZone(cards[5]), true);
+  assert.equal(isGZone({ code: 'G-BT01/001EN', grade: 4 }), true);
+  assert.equal(isGZone({ code: 'G-TD01/002EN', grade: 3, kind: 1, era: 'g-era' }), false);
+  assert.equal(isGZone({ code: 'DZ-BT17/010EN', grade: 4, kind: 1, era: 'd-standard' }), false);
+  assert.equal(isGZone({ code: 'G-BT01/001EN', grade: 4, kind: 3, gZone: false }), false);
+  assert.equal(isTrigger(cards[0]), true);
+
+  const split = splitDeck(cards);
+  assert.deepEqual(split.heroes.map((card) => card.code), ['G3', 'MATE']);
+  assert.deepEqual(split.gzone.map((card) => card.code), ['STRIDE']);
+  assert.deepEqual(split.main.map((card) => card.code), ['DZ-BT17/010EN', 'G2', 'G1', 'ST', 'TR']);
+  assert.deepEqual(mainBands(split.main).map((band) => band.label), ['G4', 'G2', 'G1', 'G0 · Trigger']);
+  assert.deepEqual(sortMain(split.main).map((card) => card.code), ['DZ-BT17/010EN', 'G2', 'G1', 'ST', 'TR']);
+});
+
+test('inferEra ใช้ใบส่วนใหญ่ และให้ Hero ชนะเมื่อคะแนนเสมอ', () => {
+  const mixed = inferEra([
+    { code: 'BT10/001EN', qty: 4 },
+    { code: 'BT16/001EN', qty: 4, hero: true },
+  ]);
+  assert.equal(mixed.id, 'legion');
+  assert.equal(inferEra([{ code: 'DZ-BT01/001EN', qty: 8 }]).label, 'ภาค D · Standard');
+});
+
+test('parse ลิสต์เด็คและรหัส Deck Log โดยข้ามชุดก่อน Break Ride', () => {
+  const list = parseDeckText('4x BT10/001\nG-BT01/001 x2\n4xBT16/001EN\n4 BT09/001\nV-BT01/001\n# comment\nDZ-BT07/001EN x3');
+  assert.equal(list.decklog, null);
+  assert.deepEqual(list.items, [
+    { code: 'BT10/001', qty: 4 },
+    { code: 'G-BT01/001', qty: 2 },
+    { code: 'BT16/001EN', qty: 4 },
+    { code: 'V-BT01/001', qty: 1 },
+    { code: 'DZ-BT07/001EN', qty: 3 },
+  ]);
+  assert.deepEqual(list.skipped, ['4 BT09/001']);
+  assert.equal(parseDeckText('1HF6L').decklog, '1HF6L');
+  assert.equal(parseDeckText('  ab12  ').decklog, 'AB12');
+  const merged = parseDeckText('2x TD09/001EN\nTD09/001EN x2');
+  assert.deepEqual(merged.items, [{ code: 'TD09/001EN', qty: 4 }]);
+});
+
+test('เลย์เอาต์ 1 Hero ไม่มี G-Zone ใหญ่กว่าการ์ดหลักและไม่ล้นทุก preset', () => {
+  for (const preset of PRESET_LIST) {
+    const layout = assertFits(preset, 1, GRADE_BANDS, 0);
+    assert.equal(layout.mode, 'split', preset.id);
+    assert.equal(layout.hero.cols, 1, preset.id);
+    assert.ok(layout.hero.cardW > layout.main.cardW, `${preset.id}: hero ${layout.hero.cardW} main ${layout.main.cardW}`);
+    assert.equal(layout.main.bands.map((band) => band.label).join(','), 'G3,G2,G1,G0 · Trigger');
+    assertFits(preset, 1, GRADE_BANDS, 0, { showCode: true });
+  }
+});
+
+test('เลย์เอาต์ 2 Hero (Legion) ย่อเล็กลงและวางคู่กันโดยไม่ล้น', () => {
+  for (const preset of PRESET_LIST) {
+    const one = layoutFor(preset, 1, GRADE_BANDS, 0).layout;
+    const two = assertFits(preset, 2, GRADE_BANDS, 0);
+    assert.equal(two.hero.cols, 2, preset.id);
+    assert.equal(two.hero.rows, 1, preset.id);
+    assert.ok(two.hero.cardW < one.hero.cardW, `${preset.id}: 2=${two.hero.cardW} 1=${one.hero.cardW}`);
+    assert.equal(two.gzone, null, preset.id);
+  }
+});
+
+test('มี G-Zone จองแถบล่าง และไม่มี G-Zone คืนพื้นที่ให้เด็คหลัก', () => {
+  for (const preset of PRESET_LIST) {
+    const withG = assertFits(preset, 1, GRADE_BANDS, 6);
+    const noG = assertFits(preset, 1, GRADE_BANDS, 0);
+    assert.ok(withG.gzone.bandH > 0, preset.id);
+    assert.equal(noG.gzone, null, preset.id);
+    if (preset.height > 0) {
+      assert.ok(withG.upperH < noG.upperH, `${preset.id}: upper ${withG.upperH} vs ${noG.upperH}`);
+      assert.ok(noG.main.gridH >= withG.main.gridH, preset.id);
+    } else {
+      assert.ok(withG.gzone.gridH > 0, preset.id);
+    }
+    assert.equal(withG.mode, 'split', preset.id);
+  }
+});
+
+test('ไม่มี Hero ใช้กริดเต็ม และมีแต่ Hero ไม่ทำให้กรอบล้น', () => {
+  for (const preset of PRESET_LIST) {
+    const full = assertFits(preset, 0, GRADE_BANDS, 0);
+    assert.equal(full.mode, 'full', preset.id);
+    assert.equal(full.hero, null, preset.id);
+    assert.equal(full.gutter, 0, preset.id);
+    const only = assertFits(preset, 2, [], 0);
+    assert.equal(only.mode, 'heroes', preset.id);
+    assert.equal(only.gzone, null, preset.id);
+  }
+});
+
+function jsonResponse(data, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => data,
+    headers: { get: () => 'application/json' },
+  };
+}
+
+test('ค้นการ์ดตัด BT01–BT09 และรวม G Unit จาก Deck Log', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push({ url, body });
+    const deckType = body.param.deck_type;
+    if (deckType === 'G') {
+      return jsonResponse([{
+        card_number: 'G-BT01/001EN', name: 'Chronoscommand Dragon', card_kind: 3,
+        img: 'gbt01/GBT01_001EN.jpg', g_param: { g0: '4' }, rare: 'RRR',
+      }]);
+    }
+    return jsonResponse([
+      { card_number: 'BT09/001EN', name: 'Old', card_kind: 1, img: 'bt09/old.jpg', g_param: { g0: '3' } },
+      { card_number: 'BT01/008EN', name: 'Older', card_kind: 1, img: 'bt01/old.jpg', g_param: { g0: '0' } },
+      { card_number: 'BT10/001EN', name: 'Ashlei', card_kind: 1, img: 'bt10/BT10_001EN.jpg', g_param: { g0: '3' }, rare: 'RRR' },
+      { card_number: 'BT10/S01EN', name: 'Ashlei SP', card_kind: 1, img: 'bt10/BT10_S01EN.jpg', g_param: { g0: '3' }, rare: 'SP' },
+      { card_number: 'DZ-BT10/001EN', name: 'Later', card_kind: 1, img: 'dzbt10/dzbt10_001.png', g_param: { g0: '3' } },
+    ]);
+  };
+  const out = await handleSearch({ query: { q: 'BT10', era: 'break-ride', lang: 'en' } }, { fetchImpl });
+  assert.equal(out.status, 200);
+  assert.deepEqual(out.body.cards.map((card) => card.code), ['BT10/001EN']);
+  assert.equal(out.body.cards[0].era, 'break-ride');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].body.param.keyword_type[0], 'no');
+
+  const all = await handleSearch({ query: { q: 'dragon', lang: 'jp' } }, { fetchImpl });
+  assert.equal(all.body.lang, 'jp');
+  assert.ok(all.body.cards.some((card) => card.code === 'G-BT01/001EN' && card.gZone === true));
+  assert.ok(!all.body.cards.some((card) => card.code.startsWith('BT09') || card.code.startsWith('BT01')));
+  assert.equal((await handleSearch({ query: {} }, { fetchImpl })).status, 400);
+});
+
+test('ค้นตามยุคเดินหน้าเมื่อหน้าแรกเป็นรีปริ้นต์นอกยุค', async () => {
+  const pages = [];
+  const fetchImpl = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    pages.push(body.page);
+    if (body.page === 1) {
+      return jsonResponse(Array.from({ length: 20 }, (_, i) => ({
+        card_number: `DZ-BT01/${String(i + 1).padStart(3, '0')}EN`,
+        name: 'Reprint',
+        card_kind: 1,
+        img: 'dzbt01/dzbt01_001.png',
+        g_param: { g0: '3' },
+      })));
+    }
+    return jsonResponse([{
+      card_number: 'BT10/006EN',
+      name: 'Eradicator, Dragonic Descendant',
+      card_kind: 1,
+      img: 'bt10/BT10_006EN.jpg',
+      g_param: { g0: '3' },
+    }]);
+  };
+  const out = await handleSearch({ query: { q: 'Eradicator', era: 'break-ride', lang: 'en' } }, { fetchImpl });
+  assert.equal(out.status, 200);
+  assert.deepEqual(out.body.cards.map((card) => card.code), ['BT10/006EN']);
+  assert.ok(pages.includes(2));
+});
+
+test('นำเข้า Deck Log แยก G-Zone จาก sub_list และทิ้งชุดนอกยุค', async () => {
+  const fetchImpl = async () => jsonResponse({
+    title: 'Eradicator',
+    game_title_id: 1,
+    deck_param1: 'P',
+    deck_param2: 'Narukami',
+    list: [
+      { card_number: 'TD09/001EN', num: 4, name: 'Vowing Sword', card_kind: 1, img: 'td09/TD09_001EN.jpg', g_param: { g0: '3' } },
+      { card_number: 'BT09/001EN', num: 4, name: 'Dropped', card_kind: 1, img: 'bt09/x.jpg', g_param: { g0: '3' } },
+    ],
+    sub_list: [
+      { card_number: 'G-BT01/001EN', num: 2, name: 'Chronoscommand', card_kind: 3, img: 'gbt01/GBT01_001EN.jpg', g_param: { g0: '4' } },
+    ],
+  });
+  const out = await handleDeck({ query: { code: '1hf6l', lang: 'en' } }, { fetchImpl });
+  assert.equal(out.status, 200);
+  assert.equal(out.body.clan, 'Narukami');
+  assert.deepEqual(out.body.cards.map((card) => [card.code, card.qty, card.gZone]), [
+    ['TD09/001EN', 4, false],
+    ['G-BT01/001EN', 2, true],
+  ]);
+  assert.equal((await handleDeck({ query: { code: 'BAD CODE' } }, { fetchImpl })).status, 400);
+  const other = await handleDeck({ query: { code: 'ABCD' } }, {
+    fetchImpl: async () => jsonResponse({ game_title_id: 2, list: [], title: 'WS' }),
+  });
+  assert.equal(other.status, 422);
+});
+
+function imageResponse(status, type, bytes = [1, 2, 3]) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (key) => (String(key).toLowerCase() === 'content-type' ? type : null) },
+    arrayBuffer: async () => Uint8Array.from(bytes).buffer,
+  };
+}
+
+test('พร็อกซีรูป Vanguard อนุญาตเฉพาะไฟล์บนโดเมน Bushiroad', async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    return imageResponse(200, 'image/jpeg', [9, 8, 7]);
+  };
+  const ok = await handleImage({ query: { vg: 'en', file: 'bt10/BT10_001EN.jpg' } }, { fetchImpl });
+  assert.equal(calls[0], 'https://en.cf-vanguard.com/wordpress/wp-content/images/cardlist/bt10/BT10_001EN.jpg');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers['Content-Type'], 'image/jpeg');
+  assert.deepEqual([...ok.body], [9, 8, 7]);
+
+  const jp = await handleImage({ query: { vg: 'jp', file: 'G-BT01/gbt01_001.png' } }, { fetchImpl });
+  assert.equal(jp.status, 200);
+  assert.match(calls.at(-1), /^https:\/\/cf-vanguard\.com\/wordpress\/wp-content\/images\/cardlist\//);
+
+  calls.length = 0;
+  for (const file of ['../etc/passwd', 'https://evil.example/a.jpg', 'bt10/../../x.jpg', '/bt10/a.jpg', 'bt10\\a.jpg', 'a.jpg']) {
+    const blocked = await handleImage({ query: { vg: 'en', file } }, { fetchImpl });
+    assert.equal(blocked.status, 400, file);
+  }
+  assert.equal(calls.length, 0);
+  const lang = await handleImage({ query: { vg: 'fr', file: 'bt10/BT10_001EN.jpg' } }, { fetchImpl });
+  assert.equal(lang.status, 400);
+});

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ปก Vanguard — OPTCG Deck Buyer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="sell-page">
+  <header class="topbar">
+    <div class="brand">ปก Vanguard</div>
+    <div class="deck-picker">
+      <a href="index.html" class="btn ghost">← หน้าซื้อเด็ค</a>
+      <a href="sell.html" class="btn ghost" title="รูปขายเด็ค One Piece">One Piece</a>
+      <select id="vg-select" aria-label="เลือกเด็ค Vanguard"></select>
+      <button type="button" id="vg-new" class="btn" title="เพิ่มเด็คใหม่">+ เด็ค</button>
+      <button type="button" id="vg-delete" class="btn ghost" title="ลบเด็คนี้">ลบ</button>
+    </div>
+    <div class="file-actions" style="margin-left:auto">
+      <button type="button" id="vg-clear" class="btn ghost">ล้างรายการนี้</button>
+      <button type="button" id="btn-theme" class="btn ghost" title="สลับธีม" aria-label="สลับธีม">◐</button>
+      <button type="button" id="vg-copy" class="btn">คัดลอกรูป</button>
+      <button type="button" id="vg-download" class="btn primary">ส่งออกรูป Shopee</button>
+    </div>
+  </header>
+
+  <main class="sell-workspace">
+    <section class="pane sell-editor" id="vg-editor">
+      <div class="sell-section">
+        <h3>ข้อมูลบนรูปปก Shopee</h3>
+        <div class="sell-fields">
+          <label class="span-2">ชื่อเด็ค
+            <input id="vg-title" placeholder="เช่น Eradicator · Vowing Sword" autocomplete="off">
+          </label>
+          <label>ราคา
+            <input id="vg-price" placeholder="เช่น 1,290 ฿" autocomplete="off">
+          </label>
+          <label>ขนาดรูป
+            <select id="vg-preset">
+              <option value="square">Shopee สี่เหลี่ยม (1080×1080) — แนะนำ</option>
+              <option value="portrait">แนวตั้ง (1080×1350)</option>
+              <option value="landscape">แนวนอน (1200×630)</option>
+              <option value="auto">ขยายความสูงอัตโนมัติ (1200×สูงตามการ์ด)</option>
+            </select>
+          </label>
+          <label>ป้ายยุคบนรูป
+            <select id="vg-era">
+              <option value="auto">อัตโนมัติจากใบในเด็ค</option>
+              <option value="break-ride">ภาค 3 · Break Ride</option>
+              <option value="legion">ภาค 4 · Legion</option>
+              <option value="g-era">ภาค 5 · G Era</option>
+              <option value="v-series">ภาค V · V Series</option>
+              <option value="d-standard">ภาค D · Standard</option>
+            </select>
+          </label>
+          <label>แคลน / เนชันบนรูป
+            <input id="vg-clan" list="vg-clan-list" placeholder="เช่น Narukami, Keter Sanctuary" autocomplete="off">
+          </label>
+          <label class="span-2">ข้อความท้ายรูป
+            <input id="vg-note" autocomplete="off">
+          </label>
+        </div>
+        <datalist id="vg-clan-list"></datalist>
+        <div class="sell-opts">
+          <label>ธีมรูป
+            <select id="vg-theme">
+              <option value="light">สว่าง (Light) — Shopee</option>
+              <option value="dark">มืด (Dark)</option>
+            </select>
+          </label>
+          <label>ภาษาการ์ด
+            <select id="vg-lang">
+              <option value="en">English Deck Log</option>
+              <option value="jp">日本語 Deck Log</option>
+            </select>
+          </label>
+          <label class="sell-check">
+            <input type="checkbox" id="vg-show-code">
+            <span>แสดงรหัสใต้การ์ด</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="sell-section">
+        <div class="sell-sec-head">
+          <h3>ค้นหาการ์ด</h3>
+        </div>
+        <div class="vg-search">
+          <input id="vg-q" placeholder="ชื่อ หรือรหัสชุด เช่น Vowing, BT10, G-BT01" autocomplete="off" aria-label="คำค้นการ์ด">
+          <button type="button" id="vg-search" class="btn primary">ค้นหา</button>
+        </div>
+        <div class="sell-opts">
+          <label>ยุค
+            <select id="vg-search-era">
+              <option value="">ทุกยุคที่ขาย (ตัด BT01–BT09)</option>
+              <option value="break-ride">ภาค 3 · Break Ride</option>
+              <option value="legion">ภาค 4 · Legion</option>
+              <option value="g-era">ภาค 5 · G Era</option>
+              <option value="v-series">ภาค V</option>
+              <option value="d-standard">ภาค D · Standard</option>
+            </select>
+          </label>
+          <label>เกรด
+            <select id="vg-grade">
+              <option value="">ทุกเกรด</option>
+              <option value="3">G3</option>
+              <option value="2">G2</option>
+              <option value="1">G1</option>
+              <option value="0">G0 / Trigger</option>
+              <option value="4">G4 / G Unit</option>
+            </select>
+          </label>
+          <label class="sell-check">
+            <input type="checkbox" id="vg-special">
+            <span>โชว์ลายพิเศษ (SP/SEC)</span>
+          </label>
+        </div>
+        <p class="hint" id="vg-search-hint">ค้นจาก Deck Log แล้วคลิกการ์ดเพื่อใส่เด็ค · แคลน/เนชันด้านบนถูกใช้เป็นตัวกรองด้วย</p>
+        <div class="vg-results" id="vg-results"></div>
+      </div>
+
+      <div class="sell-section">
+        <div class="sell-sec-head">
+          <h3>นำเข้าเด็ค</h3>
+        </div>
+        <form class="add-form" id="vg-decklog-form">
+          <input id="vg-decklog" placeholder="รหัส Deck Log เช่น 1HF6L" autocomplete="off" aria-label="รหัส Deck Log">
+          <button type="submit" class="btn">นำเข้า</button>
+          <button type="button" id="vg-paste-btn" class="btn ghost">วางลิสต์การ์ด</button>
+        </form>
+        <p class="hint">รองรับ <code>4x BT10/001</code>, <code>G-BT01/001 x2</code> และรหัสเด็ค Bushiroad EN/JP</p>
+      </div>
+
+      <div class="sell-section">
+        <div class="sell-sec-head">
+          <h3>การ์ดในเด็ค <span class="count" id="vg-count"></span></h3>
+        </div>
+        <form class="add-form" id="vg-add">
+          <input id="vg-code" placeholder="รหัส เช่น BT10/001EN" autocomplete="off" aria-label="รหัสการ์ด">
+          <input id="vg-qty" type="number" min="1" max="99" value="4" aria-label="จำนวน">
+          <button type="submit" class="btn primary">เพิ่ม</button>
+        </form>
+        <div class="sell-cards" id="vg-cards"></div>
+      </div>
+    </section>
+
+    <aside class="pane sell-preview-pane">
+      <div class="sell-preview-head">
+        <h2>ตัวอย่างรูปปก <span class="count" id="vg-dim"></span></h2>
+        <span class="muted" id="vg-status"></span>
+      </div>
+      <div class="sell-preview-stage" id="vg-stage">
+        <div class="empty"><b>ยังไม่มีการ์ด</b>ค้นหา วางลิสต์ หรือใส่รหัส Deck Log</div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="vg-paste-dlg" class="paste-dlg">
+    <form method="dialog" id="vg-paste-form">
+      <h3>วางลิสต์การ์ด</h3>
+      <p class="muted">บรรทัดละใบ เช่น <code>4x BT10/001</code> หรือ <code>G-BT01/001 x2</code> · ชุดก่อน BT10 จะถูกข้าม</p>
+      <textarea id="vg-paste-text" rows="10" spellcheck="false" placeholder="4x TD09/001EN&#10;4x BT10/008EN&#10;G-BT01/001EN x2"></textarea>
+      <div class="row end">
+        <button type="button" id="vg-paste-cancel" class="btn ghost">ยกเลิก</button>
+        <button type="submit" class="btn primary">เพิ่มเข้าเด็ค</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vg-core.js"></script>
+  <script src="vg-shot.js"></script>
+  <script src="vanguard.js"></script>
+</body>
+</html>

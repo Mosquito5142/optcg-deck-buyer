@@ -1,4 +1,5 @@
-// Vercel serverless function: GET /api/img?code=OP01-016 = รูปการ์ดจาก optcgapi (โดเมนเดียวกับเว็บ ใช้วาดภาพส่งออกได้)
+// Vercel serverless function: GET /api/img?code=OP01-016 รูป OPTCG
+// หรือ GET /api/img?vg=en&file=bt10/BT10_001EN.jpg รูป Vanguard (allowlist โดเมน Bushiroad)
 'use strict';
 
 const { handleImage } = require('./_image.js');
