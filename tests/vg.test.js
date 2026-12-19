@@ -20,6 +20,9 @@ const {
   applyEnrich,
   mapLimit,
   withRetry,
+  stripLangSuffix,
+  queryCodeForLang,
+  sameCardCode,
 } = require('../vg-core.js');
 const { handleSearch, handleDeck } = require('../api/_vg.js');
 const { handleImage } = require('../api/_image.js');
@@ -569,4 +572,15 @@ test('ดึงการ์ดพร้อมกันไม่เกินเ�
   }, { sleep: async () => {}, jitter: (ms) => ms });
   assert.equal(failedTries, 4);
   assert.equal(givenUp.retry, true);
+});
+
+test('เทียบและแปลงรหัสการ์ดข้ามภาษา EN/JP ได้ถูกต้อง (BT10/006EN ↔ BT10/006)', () => {
+  assert.equal(stripLangSuffix('BT10/006EN'), 'BT10/006');
+  assert.equal(stripLangSuffix('g-bt02/003en'), 'G-BT02/003');
+  assert.equal(stripLangSuffix('G-BT02/003'), 'G-BT02/003');
+  assert.equal(queryCodeForLang('BT10/006EN', 'jp'), 'BT10/006');
+  assert.equal(queryCodeForLang('BT10/006EN', 'en'), 'BT10/006EN');
+  assert.equal(sameCardCode('BT10/006EN', 'BT10/006'), true);
+  assert.equal(sameCardCode('G-RC01/034EN', 'G-RC01/034EN'), true);
+  assert.equal(sameCardCode('BT10/006EN', 'BT10/007EN'), false);
 });

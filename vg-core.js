@@ -36,6 +36,25 @@
     return String(code || '').toUpperCase().replace(/\s+/g, '').replace(/／/g, '/');
   }
 
+  // ตัดส่วนท้าย EN หลัง / เพื่อเทียบและค้นหารหัสข้ามภาษา (เช่น BT10/006EN ↔ BT10/006)
+  function stripLangSuffix(code) {
+    const clean = normalizeCode(code);
+    const slash = clean.indexOf('/');
+    if (slash === -1) return clean;
+    const tail = clean.slice(slash + 1).replace(/EN$/, '');
+    return `${clean.slice(0, slash)}/${tail}`;
+  }
+
+  function queryCodeForLang(code, lang) {
+    return lang === 'jp' ? stripLangSuffix(code) : normalizeCode(code);
+  }
+
+  function sameCardCode(a, b) {
+    const left = stripLangSuffix(a);
+    const right = stripLangSuffix(b);
+    return Boolean(left) && left === right;
+  }
+
   // แยกพรีฟิกซ์ชุดออกจากรหัส เช่น G-BT01/001EN → G-BT + 1, V-PR/0012EN → V-PR
   function parseSet(code) {
     const head = normalizeCode(code).split('/')[0];
@@ -895,6 +914,9 @@
     CLANS,
     NATIONS,
     normalizeCode,
+    stripLangSuffix,
+    queryCodeForLang,
+    sameCardCode,
     parseSet,
     eraOf,
     eraLabel,

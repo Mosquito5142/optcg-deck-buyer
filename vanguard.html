@@ -202,9 +202,11 @@
   <dialog id="vg-paste-dlg" class="paste-dlg">
     <form method="dialog" id="vg-paste-form">
       <h3>วางลิสต์การ์ด</h3>
-      <p class="muted">บรรทัดละใบ เช่น <code>4x BT10/001</code> หรือ <code>G-BT01/001 x2</code> · ชุดก่อน BT10 จะถูกข้าม</p>
+      <p class="muted">บรรทัดละใบ เช่น <code>4x BT10/001</code> หรือ <code>G-BT01/001 x2</code> · รองรับทั้งรหัส EN/JP และเลือกไฟล์ <code>.txt</code> ได้</p>
       <textarea id="vg-paste-text" rows="10" spellcheck="false" placeholder="4x TD09/001EN&#10;4x BT10/008EN&#10;G-BT01/001EN x2"></textarea>
+      <p class="muted" id="vg-paste-preview"></p>
       <div class="row end">
+        <label class="btn ghost" style="margin-right:auto">เลือกไฟล์ .txt<input type="file" id="vg-paste-file" accept=".txt,.deck,text/plain" hidden></label>
         <button type="button" id="vg-paste-cancel" class="btn ghost">ยกเลิก</button>
         <button type="submit" class="btn primary">เพิ่มเข้าเด็ค</button>
       </div>

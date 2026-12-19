@@ -373,14 +373,22 @@
     return true;
   }
 
-  async function fetchCardOnce(code) {
-    const lang = draft().lang === 'jp' ? 'jp' : 'en';
-    const res = await fetch(`/api/vg-cards?${new URLSearchParams({ q: code, lang, special: '1' })}`);
+  async function fetchCardInLang(code, lang) {
+    const q = window.VgCore.queryCodeForLang(code, lang);
+    const res = await fetch(`/api/vg-cards?${new URLSearchParams({ q, lang, special: '1' })}`);
     if (!res.ok) return { retry: window.VgCore.isRetryableStatus(res.status), status: res.status, card: null };
     const data = await res.json();
-    const want = window.VgCore.normalizeCode(code);
-    const found = (data.cards || []).find((card) => card.code === want) || null;
+    const found = (data.cards || []).find((card) => window.VgCore.sameCardCode(card.code, code)) || null;
     return { retry: false, status: res.status, card: found };
+  }
+
+  async function fetchCardOnce(code) {
+    const primary = draft().lang === 'jp' ? 'jp' : 'en';
+    const first = await fetchCardInLang(code, primary);
+    if (first.retry || first.card) return first;
+    // ไม่เจอในภาษาที่เลือก (เช่น ชุดเฉพาะ EN อย่าง G-RC01 ตอนเปิดโหมด JP) → ลองอีกภาษาให้อัตโนมัติ
+    const fallbackLang = primary === 'jp' ? 'en' : 'jp';
+    return fetchCardInLang(code, fallbackLang);
   }
 
   async function lookupCode(code) {
@@ -469,10 +477,12 @@
     addParsedItems(parsed.items.map((item) => ({ code: item.code, name: item.code, qty: item.qty })));
     toast(`เพิ่ม ${parsed.items.length} แบบ${parsed.skipped.length ? ` · ข้าม ${parsed.skipped.length} บรรทัด` : ''}`);
     save();
+    renderPicker();
     renderCards();
     schedulePreview();
     await enrichMissing();
     save();
+    renderPicker();
     renderCards();
     schedulePreview();
   }
@@ -752,12 +762,44 @@
       $('#vg-code').value = '';
       addManual(code, qty);
     });
-    $('#vg-paste-btn').addEventListener('click', () => $('#vg-paste-dlg').showModal());
-    $('#vg-paste-cancel').addEventListener('click', () => $('#vg-paste-dlg').close());
+    const pasteDlg = $('#vg-paste-dlg');
+    const pasteTa = $('#vg-paste-text');
+    const updatePastePreview = () => {
+      const raw = pasteTa.value;
+      if (!raw.trim()) { $('#vg-paste-preview').textContent = ''; return; }
+      const parsed = window.VgCore.parseDeckText(raw);
+      if (parsed.decklog) {
+        $('#vg-paste-preview').textContent = `พบรหัส Deck Log: ${parsed.decklog}`;
+        return;
+      }
+      const total = parsed.items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+      $('#vg-paste-preview').textContent = `พบ ${total} ใบ (${parsed.items.length} แบบ)${parsed.skipped.length ? ` · ข้าม ${parsed.skipped.length} บรรทัด` : ''}`;
+    };
+    $('#vg-paste-btn').addEventListener('click', () => {
+      updatePastePreview();
+      pasteDlg.showModal();
+      pasteTa.focus();
+    });
+    pasteTa.addEventListener('input', updatePastePreview);
+    $('#vg-paste-file').addEventListener('change', (event) => {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        pasteTa.value = String(reader.result || '');
+        updatePastePreview();
+      };
+      reader.readAsText(file);
+    });
+    $('#vg-paste-cancel').addEventListener('click', () => pasteDlg.close());
+    pasteDlg.addEventListener('click', (event) => { if (event.target === pasteDlg) pasteDlg.close(); });
     $('#vg-paste-form').addEventListener('submit', (event) => {
       event.preventDefault();
-      const text = $('#vg-paste-text').value;
-      $('#vg-paste-dlg').close();
+      const text = pasteTa.value;
+      pasteTa.value = '';
+      updatePastePreview();
+      pasteDlg.close();
       importText(text);
     });
     $('#vg-cards').addEventListener('click', onCardClick);
