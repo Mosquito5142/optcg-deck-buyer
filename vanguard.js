@@ -27,6 +27,7 @@
       era: 'auto',
       clan: '',
       lang: 'en',
+      sort: 'grade',
       mode: 'deck',
       coverCount: 12,
       perPage: 28,
@@ -41,7 +42,13 @@
       const deck = blankDeck();
       return { currentId: deck.id, decks: [deck] };
     }
-    const decks = raw.decks.map((deck) => ({ ...blankDeck(), ...deck, items: Array.isArray(deck.items) ? deck.items : [] }));
+    const decks = raw.decks.map((deck) => {
+      const items = Array.isArray(deck.items) ? deck.items.map((item, index) => ({
+        ...item,
+        seq: item && item.seq != null ? item.seq : index + 1,
+      })) : [];
+      return { ...blankDeck(), ...deck, items };
+    });
     const currentId = decks.some((deck) => deck.id === raw.currentId) ? raw.currentId : decks[0].id;
     return { currentId, decks };
   }
@@ -51,6 +58,8 @@
   let renderToken = 0;
   let previewTimer = 0;
   let pageIndex = 0;
+  let enrichToken = 0;
+  let statusNote = '';
 
   function draft() {
     return state.decks.find((deck) => deck.id === state.currentId) || state.decks[0];
@@ -62,6 +71,12 @@
 
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function setStatus(text) {
+    statusNote = text || '';
+    const el = $('#vg-status');
+    if (el) el.textContent = statusNote;
   }
 
   function toast(msg) {
@@ -102,6 +117,7 @@
       showCode: deck.showCode,
       eraLabel: eraBadge(deck),
       clan: deck.clan,
+      sort: deck.sort,
       cards: shotCards(),
     };
   }
@@ -113,6 +129,7 @@
       coverCount: deck.coverCount,
       perPage: deck.perPage,
       totalText: deck.totalText,
+      sort: deck.sort,
     });
   }
 
@@ -168,6 +185,7 @@
     $('#vg-clan').value = deck.clan || '';
     $('#vg-lang').value = deck.lang === 'jp' ? 'jp' : 'en';
     $('#vg-show-code').checked = !!deck.showCode;
+    $('#vg-sort').value = deck.sort === 'set' || deck.sort === 'input' ? deck.sort : 'grade';
     $('#vg-cover-count').value = deck.coverCount || 12;
     $('#vg-per-page').value = ['24', '25', '28', '30'].includes(String(deck.perPage)) ? String(deck.perPage) : '28';
     $('#vg-total-text').value = deck.totalText || '';
@@ -195,6 +213,7 @@
     deck.clan = $('#vg-clan').value.trim();
     deck.lang = $('#vg-lang').value === 'jp' ? 'jp' : 'en';
     deck.showCode = $('#vg-show-code').checked;
+    deck.sort = ['set', 'input'].includes($('#vg-sort').value) ? $('#vg-sort').value : 'grade';
     deck.coverCount = Math.floor(Number($('#vg-cover-count').value) || 12);
     deck.perPage = Math.floor(Number($('#vg-per-page').value) || 28);
     deck.totalText = $('#vg-total-text').value;
@@ -239,10 +258,15 @@
     const deck = draft();
     const total = deck.items.reduce((sum, card) => sum + (Number(card.qty) || 0), 0);
     $('#vg-count').textContent = total ? `${total} ใบ · ${deck.items.length} แบบ` : '';
-    const split = window.VgCore.splitDeck(deck.items);
+    const split = window.VgCore.arrangeDeck(deck.items, deck.sort);
     const el = $('#vg-cards');
     if (deck.items.length === 0) {
       el.innerHTML = '<div class="empty"><b>ยังไม่มีการ์ด</b>ค้นหา วางลิสต์ หรือนำเข้ารหัส Deck Log</div>';
+      return;
+    }
+    if (deck.sort === 'set') {
+      const flat = window.VgCore.orderedCards(deck.items, 'set');
+      el.innerHTML = flat.map((card) => cardRow(card, window.VgCore.isGZone(card) ? 'gzone' : (card.hero ? 'hero' : 'main'))).join('');
       return;
     }
     const blocks = [];
@@ -276,7 +300,7 @@
       stage.innerHTML = '<div class="empty"><b>ยังไม่มีการ์ด</b>ค้นหา วางลิสต์ หรือใส่รหัส Deck Log</div>';
       return;
     }
-    $('#vg-status').textContent = 'กำลังวาดตัวอย่าง…';
+    if (!statusNote) $('#vg-status').textContent = 'กำลังวาดตัวอย่าง…';
     const deckMode = deck.mode === 'bulk';
     const plan = deckMode ? bulkPlan() : null;
     const warn = $('#vg-bulk-warn');
@@ -288,7 +312,7 @@
       : await window.VgShot.renderCanvas(buildShotOptions());
     if (token !== renderToken) return;
     $('#vg-dim').textContent = `${canvas.width} × ${canvas.height} px`;
-    $('#vg-status').textContent = '';
+    $('#vg-status').textContent = statusNote;
     stage.innerHTML = '';
     canvas.className = 'sell-preview-canvas';
     stage.appendChild(canvas);
@@ -326,6 +350,7 @@
         hero: false,
         gLock: card.gLock === true,
         gZone: window.VgCore.importGZone(card),
+        seq: deck.items.reduce((max, row) => Math.max(max, Number(row.seq) || 0), 0) + 1,
       };
       if (!next.gZone && !deck.items.some((row) => row.hero && !window.VgCore.isGZone(row)) && Number(next.grade) >= 3) {
         next.hero = true;
@@ -336,13 +361,19 @@
     return true;
   }
 
-  async function lookupCode(code) {
+  async function fetchCardOnce(code) {
     const lang = draft().lang === 'jp' ? 'jp' : 'en';
     const res = await fetch(`/api/vg-cards?${new URLSearchParams({ q: code, lang, special: '1' })}`);
-    if (!res.ok) return null;
+    if (!res.ok) return { retry: window.VgCore.isRetryableStatus(res.status), status: res.status, card: null };
     const data = await res.json();
     const want = window.VgCore.normalizeCode(code);
-    return (data.cards || []).find((card) => card.code === want) || (data.cards || [])[0] || null;
+    const found = (data.cards || []).find((card) => card.code === want) || null;
+    return { retry: false, status: res.status, card: found };
+  }
+
+  async function lookupCode(code) {
+    const result = await window.VgCore.withRetry(() => fetchCardOnce(code));
+    return result && result.card ? result.card : null;
   }
 
   async function addManual(code, qty) {
@@ -368,35 +399,48 @@
   }
 
   async function enrichMissing() {
+    const token = ++enrichToken;
     const deck = draft();
     const pending = deck.items.filter((item) => item.code && !item.file);
-    await Promise.all(pending.map(async (item) => {
+    const retryBtn = $('#vg-enrich-retry');
+    if (!pending.length) {
+      retryBtn.hidden = true;
+      return;
+    }
+    retryBtn.hidden = true;
+    let done = 0;
+    const failed = [];
+    setStatus(`กำลังดึงข้อมูลการ์ด 0/${pending.length} ใบ…`);
+    await window.VgCore.mapLimit(pending, window.VgCore.ENRICH_LIMIT, async (item) => {
+      let result;
       try {
-        const info = await lookupCode(item.code);
-        if (!info) return;
-        item.name = info.name || item.name;
-        item.grade = info.grade;
-        item.kind = info.kind;
-        item.trigger = info.trigger;
-        item.file = info.file;
-        item.lang = info.lang;
-        item.era = info.era || item.era;
-        item.eraLabel = info.eraLabel || item.eraLabel;
-        item.rare = info.rare || item.rare;
-        if (!item.gLock) {
-          item.gZone = window.VgCore.importGZone({
-            code: item.code,
-            grade: info.grade,
-            kind: info.kind,
-            era: info.era || item.era,
-            type: info.type || '',
-            category: info.category || '',
-            gZone: info.gZone === true ? true : undefined,
-          });
-          if (item.gZone) item.hero = false;
-        }
-      } catch (_) { /* คงรหัสไว้ก่อน */ }
-    }));
+        result = await window.VgCore.withRetry(() => fetchCardOnce(item.code));
+      } catch (_) {
+        result = { retry: true };
+      }
+      if (token !== enrichToken) return;
+      if (result && result.card) Object.assign(item, window.VgCore.applyEnrich(item, result.card));
+      else failed.push(item.code);
+      done += 1;
+      setStatus(`กำลังดึงข้อมูลการ์ด ${done}/${pending.length} ใบ…`);
+      if (done % 4 === 0 || done === pending.length) {
+        save();
+        renderCards();
+        schedulePreview();
+      }
+    });
+    if (token !== enrichToken) return;
+    save();
+    renderCards();
+    schedulePreview();
+    if (failed.length) {
+      setStatus(`ดึงไม่สำเร็จ ${failed.length} จาก ${pending.length} ใบ`);
+      retryBtn.hidden = false;
+      toast(`โหลดไม่สำเร็จ ${failed.length} ใบ — กดดึงใบที่ขาดอีกครั้งได้`);
+      return;
+    }
+    setStatus('');
+    retryBtn.hidden = true;
   }
 
   async function importText(text, { replace = false } = {}) {
@@ -625,6 +669,8 @@
       $('#' + id).addEventListener('change', () => { readInputs(); save(); renderPicker(); schedulePreview(); });
     });
     $('#vg-show-code').addEventListener('change', () => { readInputs(); save(); schedulePreview(); });
+    $('#vg-sort').addEventListener('change', () => { readInputs(); save(); renderCards(); schedulePreview(); });
+    $('#vg-enrich-retry').addEventListener('click', () => { enrichMissing(); });
 
     $('#vg-select').addEventListener('change', (event) => {
       state.currentId = event.target.value;

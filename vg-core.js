@@ -175,7 +175,70 @@
     return [...(cards || [])].sort(compareMain);
   }
 
-  function splitDeck(cards) {
+  const ERA_RANK = { 'break-ride': 0, legion: 1, 'g-era': 2, 'v-series': 3, 'd-standard': 4 };
+  // ลำดับตระกูลชุดในแต่ละยุค ตามที่ออกจริง ไม่ใช่เรียงชื่ออักษร
+  const SET_FAMILY = {
+    'break-ride': ['BT', 'TD', 'EB'],
+    legion: ['BT', 'TD', 'EB'],
+    'g-era': ['G-TD', 'G-BT', 'G-CB', 'G-EB', 'G-FC', 'G-RC', 'G-CHB', 'G-TCB', 'G-LD'],
+    'v-series': ['V-TD', 'V-BT', 'V-EB', 'V-SS', 'V-PR'],
+    'd-standard': ['D-TD', 'D-BT', 'D-SS', 'D-VS', 'D-LBT', 'DZ-TD', 'DZ-BT', 'DZ-SS', 'DZ-LBT'],
+  };
+
+  function cardNumber(code) {
+    const tail = normalizeCode(code).split('/')[1] || '';
+    const match = tail.match(/^(\d+)/);
+    return {
+      num: match ? Number(match[1]) : 100000,
+      suffix: tail.slice(match ? match[1].length : 0),
+    };
+  }
+
+  function compareSet(a, b) {
+    const left = parseSet(a && a.code);
+    const right = parseSet(b && b.code);
+    const eraA = eraIdOf(a && a.code);
+    const eraB = eraIdOf(b && b.code);
+    const eraRankA = Object.prototype.hasOwnProperty.call(ERA_RANK, eraA) ? ERA_RANK[eraA] : 9;
+    const eraRankB = Object.prototype.hasOwnProperty.call(ERA_RANK, eraB) ? ERA_RANK[eraB] : 9;
+    if (eraRankA !== eraRankB) return eraRankA - eraRankB;
+    const family = SET_FAMILY[eraA] || [];
+    const familyA = left ? family.indexOf(left.prefix) : -1;
+    const familyB = right ? family.indexOf(right.prefix) : -1;
+    const rankA = familyA === -1 ? 50 : familyA;
+    const rankB = familyB === -1 ? 50 : familyB;
+    if (rankA !== rankB) return rankA - rankB;
+    const setA = left && left.num != null ? left.num : 9999;
+    const setB = right && right.num != null ? right.num : 9999;
+    if (setA !== setB) return setA - setB;
+    const numA = cardNumber(a && a.code);
+    const numB = cardNumber(b && b.code);
+    if (numA.num !== numB.num) return numA.num - numB.num;
+    if (numA.suffix !== numB.suffix) return numA.suffix < numB.suffix ? -1 : 1;
+    return compareCode(a && a.code, b && b.code);
+  }
+
+  function compareInput(a, b) {
+    const left = Number(a && a.seq);
+    const right = Number(b && b.seq);
+    const seqA = Number.isFinite(left) ? left : 1e9;
+    const seqB = Number.isFinite(right) ? right : 1e9;
+    if (seqA !== seqB) return seqA - seqB;
+    return compareCode(a && a.code, b && b.code);
+  }
+
+  function sortModeOf(mode) {
+    if (mode === 'set' || mode === 'input') return mode;
+    return 'grade';
+  }
+
+  function compareByMode(mode) {
+    if (mode === 'set') return compareSet;
+    if (mode === 'input') return compareInput;
+    return compareMain;
+  }
+
+  function splitGroups(cards) {
     const heroes = [];
     const main = [];
     const gzone = [];
@@ -184,9 +247,44 @@
       else if (card && card.hero) heroes.push(card);
       else main.push(card);
     });
-    main.sort(compareMain);
-    gzone.sort(compareMain);
     return { heroes, main, gzone };
+  }
+
+  function splitDeck(cards) {
+    const groups = splitGroups(cards);
+    groups.main.sort(compareMain);
+    groups.gzone.sort(compareMain);
+    groups.heroes.sort(compareMain);
+    return groups;
+  }
+
+  // โหมดเด็คแยก Hero กับ G-Zone เสมอ แล้วเรียงภายในกลุ่มตามโหมดที่เลือก
+  function arrangeDeck(cards, mode) {
+    const sort = sortModeOf(mode);
+    const groups = splitGroups(cards);
+    const cmp = compareByMode(sort);
+    groups.heroes.sort(cmp);
+    groups.main.sort(cmp);
+    groups.gzone.sort(cmp);
+    groups.sort = sort;
+    return groups;
+  }
+
+  function bulkSequence(cards, mode) {
+    const sort = sortModeOf(mode);
+    const list = (cards || []).filter(Boolean);
+    if (sort === 'grade') {
+      const gzone = [];
+      const rest = [];
+      list.forEach((card) => {
+        if (isGZone(card)) gzone.push(card);
+        else rest.push(card);
+      });
+      gzone.sort(compareMain);
+      rest.sort(compareMain);
+      return gzone.concat(rest);
+    }
+    return [...list].sort(compareByMode(sort));
   }
 
   function bandOf(card) {
@@ -279,6 +377,92 @@
     return isGZone(probe);
   }
 
+  function applyEnrich(item, info) {
+    const next = { ...(item || {}) };
+    const source = info || {};
+    next.name = source.name || next.name;
+    if (source.grade != null) next.grade = source.grade;
+    if (source.kind != null) next.kind = source.kind;
+    next.trigger = source.trigger != null ? !!source.trigger : !!next.trigger;
+    if (source.file) next.file = source.file;
+    if (source.lang) next.lang = source.lang;
+    next.era = source.era || next.era;
+    next.eraLabel = source.eraLabel || next.eraLabel;
+    if (source.rare) next.rare = source.rare;
+    if (!next.gLock) {
+      next.gZone = importGZone({
+        code: next.code,
+        grade: next.grade,
+        kind: next.kind,
+        era: next.era,
+        type: source.type || '',
+        category: source.category || '',
+        gZone: source.gZone === true ? true : undefined,
+      });
+      if (next.gZone) next.hero = false;
+    }
+    return next;
+  }
+
+  const ENRICH_LIMIT = 6;
+
+  function mapLimit(items, limit, worker) {
+    const list = Array.isArray(items) ? items : [];
+    const cap = Math.max(1, Math.floor(Number(limit) || 1));
+    const results = new Array(list.length);
+    let cursor = 0;
+    let running = 0;
+    return new Promise((resolve, reject) => {
+      if (!list.length) { resolve(results); return; }
+      let settled = 0;
+      const pump = () => {
+        while (running < cap && cursor < list.length) {
+          const index = cursor;
+          cursor += 1;
+          running += 1;
+          Promise.resolve()
+            .then(() => worker(list[index], index))
+            .then((value) => {
+              results[index] = value;
+              running -= 1;
+              settled += 1;
+              if (settled === list.length) resolve(results);
+              else pump();
+            }, (error) => {
+              running -= 1;
+              reject(error);
+            });
+        }
+      };
+      pump();
+    });
+  }
+
+  function isRetryableStatus(status) {
+    return status === 429 || status === 502 || status === 503 || status === 504 || status === 0;
+  }
+
+  // attempts = 1 ครั้งแรก + retry อีก 3 ครั้ง, หน่วง 400 / 900 / 1800 มิลลิวินาที
+  async function withRetry(run, options) {
+    const opts = options || {};
+    const attempts = opts.attempts || 4;
+    const waits = opts.waits || [400, 900, 1800];
+    const sleep = opts.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    const jitter = opts.jitter || ((ms) => ms + Math.floor(Math.random() * 180));
+    let last = { retry: true, status: 0 };
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        const result = await run(attempt);
+        if (!result || !result.retry) return result;
+        last = result;
+      } catch (error) {
+        last = { retry: true, status: 0, error };
+      }
+      if (attempt < attempts - 1) await sleep(jitter(waits[Math.min(attempt, waits.length - 1)]));
+    }
+    return last;
+  }
+
   function formatDeckList(cards) {
     return (cards || [])
       .filter((card) => card && card.code)
@@ -311,16 +495,20 @@
     return 0;
   }
 
-  function bulkOrder(cards) {
-    const gzone = [];
-    const rest = [];
+  function setHead(card) {
+    const parsed = parseSet(card && card.code);
+    return parsed ? parsed.head : '';
+  }
+
+  function setSpan(cards) {
+    const tags = [];
     (cards || []).forEach((card) => {
-      if (isGZone(card)) gzone.push(card);
-      else rest.push(card);
+      const tag = setHead(card);
+      if (tag && tags[tags.length - 1] !== tag) tags.push(tag);
     });
-    gzone.sort(compareMain);
-    rest.sort(compareMain);
-    return gzone.concat(rest);
+    if (!tags.length) return '';
+    if (tags.length === 1) return tags[0];
+    return `${tags[0]} → ${tags[tags.length - 1]}`;
   }
 
   function zoneSpan(cards) {
@@ -370,7 +558,8 @@
   function planBulkPages(options) {
     const opts = options || {};
     const cards = Array.isArray(opts.cards) ? opts.cards.filter(Boolean) : [];
-    const ordered = bulkOrder(cards);
+    const sort = sortModeOf(opts.sort);
+    const ordered = bulkSequence(cards, sort);
     const requested = clampDensity(opts.perPage);
     let perPage = requested;
     const maxLists = BULK_MAX_PAGES - 1;
@@ -384,7 +573,7 @@
       pages.push({ kind: 'cover', cards: pickHighlights(cards, opts.coverCount), label: 'ไฮไลต์' });
       for (let index = 0; index < ordered.length; index += perPage) {
         const slice = ordered.slice(index, index + perPage);
-        const span = zoneSpan(slice);
+        const span = sort === 'set' ? setSpan(slice) : sort === 'input' ? 'ลำดับที่ใส่' : zoneSpan(slice);
         pages.push({ kind: 'list', cards: slice, label: span, zoneLabel: span });
       }
     }
@@ -697,6 +886,8 @@
     compareMain,
     sortMain,
     splitDeck,
+    arrangeDeck,
+    orderedCards: bulkSequence,
     mainBands,
     parseDeckLine,
     parseDeckText,
@@ -705,6 +896,11 @@
     contentFrame,
     computeVgLayout,
     importGZone,
+    applyEnrich,
+    mapLimit,
+    withRetry,
+    isRetryableStatus,
+    ENRICH_LIMIT,
     formatDeckList,
     planBulkPages,
     BULK_MAX_PAGES,

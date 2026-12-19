@@ -94,7 +94,10 @@ async function decklogPost(lang, param, page, fetchImpl) {
     headers: headersFor(lang),
     body: JSON.stringify({ param, page }),
   });
-  if (!res || !res.ok) return null;
+  if (!res || !res.ok) {
+    const status = res && res.status ? res.status : 502;
+    return { error: status === 429 || status === 503 || status === 504 ? status : 502 };
+  }
   const data = await res.json();
   return Array.isArray(data) ? data : [];
 }
@@ -163,7 +166,11 @@ async function handleSearch(req, { fetchImpl = fetch } = {}) {
       const jobs = [decklogPost(lang, { ...param, deck_type: 'N' }, current, fetchImpl)];
       if (wantG) jobs.push(decklogPost(lang, { ...param, deck_type: 'G' }, current, fetchImpl));
       const lists = await Promise.all(jobs);
-      if (lists.some((list) => list == null)) return { status: 502, body: { ok: false, error: 'upstream' } };
+      const failed = lists.find((list) => list == null || list.error);
+      if (failed) {
+        const status = failed && failed.error ? failed.error : 502;
+        return { status, body: { ok: false, error: 'upstream', status } };
+      }
       lists.forEach((list) => raws.push(...list));
       cards = filterCards(raws, lang, era, grade, special);
       const full = lists.some((list) => list.length >= 20);

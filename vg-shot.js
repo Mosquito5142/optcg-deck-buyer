@@ -275,8 +275,11 @@
     const showCode = !!options.showCode;
     const noteText = String(options.note || '').trim();
     const frame = Core.contentFrame(preset, { note: !!noteText, showCode });
-    const grouped = Core.splitDeck(cards);
-    const bands = Core.mainBands(grouped.main);
+    const sort = options.sort === 'set' || options.sort === 'input' ? options.sort : 'grade';
+    const grouped = Core.arrangeDeck(cards, sort);
+    const bands = sort === 'grade'
+      ? Core.mainBands(grouped.main)
+      : (grouped.main.length ? [{ id: 'flow', label: '', count: grouped.main.length }] : []);
     const layout = Core.computeVgLayout({
       heroCount: grouped.heroes.length,
       mainBands: bands.map((band) => ({ id: band.id, label: band.label, grade: band.grade, count: band.count })),

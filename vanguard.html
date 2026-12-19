@@ -160,6 +160,13 @@
       <div class="sell-section">
         <div class="sell-sec-head">
           <h3>การ์ดในเด็ค <span class="count" id="vg-count"></span></h3>
+          <label class="vg-sort">เรียง
+            <select id="vg-sort" aria-label="การเรียงการ์ด">
+              <option value="grade">ตามเกรด</option>
+              <option value="set">ตามชุดที่ออก</option>
+              <option value="input">ตามลำดับที่ใส่</option>
+            </select>
+          </label>
         </div>
         <form class="add-form" id="vg-add">
           <input id="vg-code" placeholder="รหัส เช่น BT10/001EN" autocomplete="off" aria-label="รหัสการ์ด">
@@ -174,6 +181,7 @@
       <div class="sell-preview-head">
         <h2>ตัวอย่างรูปปก <span class="count" id="vg-dim"></span></h2>
         <span class="muted" id="vg-status"></span>
+        <button type="button" id="vg-enrich-retry" class="btn ghost" hidden>ดึงใบที่ขาดอีกครั้ง</button>
       </div>
       <div id="vg-pages" class="vg-pages" hidden></div>
       <div class="sell-preview-stage" id="vg-stage">

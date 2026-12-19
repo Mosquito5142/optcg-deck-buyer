@@ -16,6 +16,10 @@ const {
   importGZone,
   planBulkPages,
   BULK_MAX_PAGES,
+  arrangeDeck,
+  applyEnrich,
+  mapLimit,
+  withRetry,
 } = require('../vg-core.js');
 const { handleSearch, handleDeck } = require('../api/_vg.js');
 const { handleImage } = require('../api/_image.js');
@@ -432,4 +436,92 @@ test('นำเข้าแยก G-Zone อัตโนมัติจาก G4
   assert.equal(importGZone({ code: 'G-TD01/002EN', grade: 3, era: 'g-era', kind: 1 }), false);
   assert.equal(importGZone({ code: 'DZ-BT17/010EN', grade: 4, era: 'd-standard', kind: 1 }), false);
   assert.equal(importGZone({ code: 'G-BT01/001EN', grade: 4, era: 'g-era', gZone: false, gLock: true }), false);
+});
+
+function bare(code, extra) {
+  return { code, qty: 1, name: code, grade: 1, kind: 1, ...extra };
+}
+
+test('เรียงตามชุดตามยุคที่ออกและเลขการ์ดแบบตัวเลข', () => {
+  const codes = [
+    'DZ-BT01/001EN', 'D-BT01/001EN', 'V-BT01/001EN', 'G-RC01/001EN', 'G-FC01/001EN',
+    'G-BT02/001EN', 'G-BT01/010EN', 'G-BT01/002EN', 'BT16/001EN', 'TD09/001EN', 'BT11/001EN', 'BT10/001EN',
+  ];
+  const arranged = arrangeDeck(codes.map((code) => bare(code)), 'set');
+  assert.deepEqual(arranged.main.map((card) => card.code), [
+    'BT10/001EN', 'BT11/001EN', 'TD09/001EN', 'BT16/001EN',
+    'G-BT01/002EN', 'G-BT01/010EN', 'G-BT02/001EN', 'G-FC01/001EN', 'G-RC01/001EN',
+    'V-BT01/001EN', 'D-BT01/001EN', 'DZ-BT01/001EN',
+  ]);
+});
+
+test('เรียงตามเกรดแยก G-Zone และเรียงตามลำดับที่ใส่ในเด็คกับขายเหมา', () => {
+  const cards = [
+    bare('G-BT01/004EN', { seq: 1, grade: 0 }),
+    bare('G-BT01/001EN', { seq: 2, grade: 4, kind: 3, era: 'g-era', gZone: true }),
+    bare('G-BT01/003EN', { seq: 3, grade: 3, hero: true }),
+    bare('G-BT01/002EN', { seq: 4, grade: 2 }),
+  ];
+  const byGrade = arrangeDeck(cards, 'grade');
+  assert.deepEqual(byGrade.heroes.map((card) => card.code), ['G-BT01/003EN']);
+  assert.deepEqual(byGrade.main.map((card) => card.code), ['G-BT01/002EN', 'G-BT01/004EN']);
+  assert.deepEqual(byGrade.gzone.map((card) => card.code), ['G-BT01/001EN']);
+
+  const byInput = arrangeDeck(cards, 'input');
+  assert.deepEqual(byInput.main.map((card) => card.code), ['G-BT01/004EN', 'G-BT01/002EN']);
+  assert.deepEqual(byInput.gzone.map((card) => card.code), ['G-BT01/001EN']);
+
+  const gradePages = planBulkPages({ cards, perPage: 28, sort: 'grade' });
+  assert.deepEqual(gradePages.pages[1].cards.map((card) => card.code), [
+    'G-BT01/001EN', 'G-BT01/003EN', 'G-BT01/002EN', 'G-BT01/004EN',
+  ]);
+  assert.match(gradePages.pages[1].zoneLabel, /G-Zone/);
+
+  const inputPages = planBulkPages({ cards, perPage: 28, sort: 'input' });
+  assert.deepEqual(inputPages.pages[1].cards.map((card) => card.code), cards.map((card) => card.code));
+  assert.equal(inputPages.pages[1].zoneLabel, 'ลำดับที่ใส่');
+
+  const setPages = planBulkPages({
+    cards: [bare('G-BT02/001EN'), bare('BT10/001EN'), bare('BT11/002EN')],
+    perPage: 28,
+    sort: 'set',
+  });
+  assert.deepEqual(setPages.pages[1].cards.map((card) => card.code), ['BT10/001EN', 'BT11/002EN', 'G-BT02/001EN']);
+  assert.equal(setPages.pages[1].zoneLabel, 'BT10 → G-BT02');
+});
+
+test('ดึงการ์ดพร้อมกันไม่เกินเพดาน และ retry จนสำเร็จหรือยอมแพ้', async () => {
+  let active = 0;
+  let peak = 0;
+  const items = Array.from({ length: 18 }, (_, index) => index);
+  await mapLimit(items, 6, async (value) => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, 12));
+    active -= 1;
+    return value;
+  });
+  assert.ok(peak <= 6);
+  assert.ok(peak > 1);
+
+  let tries = 0;
+  const sleeps = [];
+  const recovered = await withRetry(async () => {
+    tries += 1;
+    if (tries < 3) return { retry: true, status: 502 };
+    return { retry: false, status: 200, card: { code: 'G-BT01/001EN', grade: 4, kind: 3, era: 'g-era' } };
+  }, { sleep: async (ms) => { sleeps.push(ms); }, jitter: (ms) => ms });
+  assert.equal(tries, 3);
+  assert.deepEqual(sleeps, [400, 900]);
+  const enriched = applyEnrich({ code: 'G-BT01/001EN', gZone: false, name: 'G-BT01/001EN' }, recovered.card);
+  assert.equal(enriched.gZone, true);
+  assert.equal(enriched.grade, 4);
+
+  let failedTries = 0;
+  const givenUp = await withRetry(async () => {
+    failedTries += 1;
+    throw new Error('network');
+  }, { sleep: async () => {}, jitter: (ms) => ms });
+  assert.equal(failedTries, 4);
+  assert.equal(givenUp.retry, true);
 });

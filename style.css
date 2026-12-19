@@ -538,6 +538,8 @@ a.btn { text-decoration: none; }
 }
 
 /* ---------- หน้าปก Vanguard (vanguard.html) ---------- */
+.vg-sort { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.vg-sort select { min-height: 32px; }
 .vg-mode { display: flex; gap: 8px; margin-bottom: 12px; }
 .vg-mode .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 700; }
 .vg-bulk-fields {
