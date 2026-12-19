@@ -666,6 +666,108 @@
     return { pages };
   }
 
+  // จัดแถวหัวข้อแบบวางข้างกันได้ (shelf packing) เพื่อใช้พื้นที่ด้านขวาให้คุ้มค่าและทำให้การ์ดใหญ่ขึ้น
+  function layoutPackedBands(bands, cardW, areaW, gap, cardLabelH, rowLabelH) {
+    const cardH = cardHeight(cardW);
+    const groupGap = Math.max(gap * 2, 18);
+    const shelfGap = Math.max(gap + 4, 12);
+    const laid = [];
+    let curY = 0;
+    let shelfX = 0;
+    let shelfH = 0;
+    let maxW = 0;
+
+    const flushShelf = () => {
+      if (shelfH > 0) {
+        curY += shelfH + shelfGap;
+        shelfX = 0;
+        shelfH = 0;
+      }
+    };
+
+    for (let i = 0; i < bands.length; i += 1) {
+      const band = bands[i];
+      const count = Math.max(1, band.count);
+      const naturalW = count * cardW + (count - 1) * gap;
+      const minLabelW = band.label ? Math.min(areaW, Math.max(cardW, Math.min(140, band.label.length * 9 + 16))) : cardW;
+      const labelH = band.label ? rowLabelH : 0;
+
+      // ถ้าเป็นแถวเดี่ยวและวางต่อด้านขวาของชั้นปัจจุบันได้ → วางข้างกัน
+      const singleBoxW = Math.max(naturalW, minLabelW);
+      if (shelfH > 0 && naturalW <= areaW + 0.5 && shelfX + groupGap + singleBoxW <= areaW + 0.5) {
+        const x = shelfX + groupGap;
+        const gridH = labelH + cardH + cardLabelH;
+        laid.push({
+          id: band.id || band.label || String(i),
+          label: band.label || '',
+          grade: band.grade,
+          count,
+          cols: count,
+          rows: 1,
+          cardW,
+          cardH,
+          gap,
+          x,
+          y: curY,
+          gridW: naturalW,
+          boxW: singleBoxW,
+          gridH,
+          rowLabelH: labelH,
+        });
+        shelfX = x + singleBoxW;
+        shelfH = Math.max(shelfH, gridH);
+        maxW = Math.max(maxW, shelfX);
+        continue;
+      }
+
+      flushShelf();
+      let cols = count;
+      while (cols > 1 && cols * cardW + (cols - 1) * gap > areaW + 0.5) cols -= 1;
+      const gridW = cols * cardW + (cols - 1) * gap;
+      if (gridW > areaW + 0.5) return null;
+      const rows = Math.ceil(count / cols);
+      const boxW = rows === 1 ? Math.max(gridW, minLabelW) : gridW;
+      const gridH = labelH + rows * (cardH + cardLabelH) + Math.max(0, rows - 1) * gap;
+      laid.push({
+        id: band.id || band.label || String(i),
+        label: band.label || '',
+        grade: band.grade,
+        count,
+        cols,
+        rows,
+        cardW,
+        cardH,
+        gap,
+        x: 0,
+        y: curY,
+        gridW,
+        boxW,
+        gridH,
+        rowLabelH: labelH,
+      });
+      maxW = Math.max(maxW, boxW);
+      if (rows > 1) {
+        curY += gridH + shelfGap;
+        shelfX = 0;
+        shelfH = 0;
+      } else {
+        shelfX = boxW;
+        shelfH = gridH;
+      }
+    }
+
+    const totalH = shelfH > 0 ? curY + shelfH : Math.max(0, curY - shelfGap);
+    return {
+      bands: laid,
+      gridW: maxW,
+      gridH: totalH,
+      cardW,
+      cardH,
+      cols: laid.length ? laid[0].cols : 0,
+      rows: laid.reduce((sum, b) => sum + b.rows, 0),
+    };
+  }
+
   function computeSetLayout({
     bands: bandInput = [],
     areaW,
@@ -678,8 +780,28 @@
     const bands = (bandInput || []).filter((band) => band && band.count > 0);
     const rowLabelH = presetId === 'landscape' ? 20 : 24;
     if (!bands.length || areaW < 16) return emptyMain();
-    const laid = fitBands(bands, areaW, fixedHeight ? areaH : 0, !!fixedHeight, gap, labelH, rowLabelH, 160);
-    return laid;
+    const fixed = !!fixedHeight;
+    const maxCardW = 160;
+    if (!fixed) {
+      const laid = layoutPackedBands(bands, Math.min(maxCardW, Math.max(60, Math.floor(areaW / 8))), areaW, gap, labelH, rowLabelH);
+      return laid || emptyMain();
+    }
+    const attempts = [
+      { rowLabelH, gap, minW: 22 },
+      { rowLabelH: 18, gap: Math.min(gap, 6), minW: 18 },
+      { rowLabelH: 0, gap: 4, minW: 14 },
+    ];
+    let last = null;
+    for (let a = 0; a < attempts.length; a += 1) {
+      const attempt = attempts[a];
+      for (let cardW = maxCardW; cardW >= attempt.minW; cardW -= 2) {
+        const laid = layoutPackedBands(bands, cardW, areaW, attempt.gap, labelH, attempt.rowLabelH);
+        if (!laid) continue;
+        last = laid;
+        if (laid.gridH <= areaH + 1) return laid;
+      }
+    }
+    return last || emptyMain();
   }
 
   function gradeLabelOf(card) {

@@ -657,4 +657,26 @@ test('bulkPageBands: แบ่งหัวข้อแถวในแผ่น�
     bulkPageBands(byGrade, 'grade').map((b) => [b.label, b.count]),
     [['เกรด 3', 2], ['เกรด 2', 1], ['เกรด 1', 1]]
   );
+
+  // กลุ่มสั้นหลายกลุ่มต้องจัดวางข้างกันใช้พื้นที่ด้านขวา (x > 0) และไม่ล้นกรอบ 1080×1080
+  const packed = computeSetLayout({
+    bands: [
+      { id: '1', label: 'BT10 · เกรด 3', count: 4 },
+      { id: '2', label: 'BT10 · เกรด 2', count: 5 },
+      { id: '3', label: 'BT10 · เกรด 1', count: 5 },
+      { id: '4', label: 'BT10 · เกรด 0', count: 5 },
+      { id: '5', label: 'BT11 · เกรด 3', count: 3 },
+      { id: '6', label: 'BT11 · เกรด 2', count: 2 },
+    ],
+    areaW: 1016,
+    areaH: 930,
+    fixedHeight: true,
+    gap: 8,
+    labelH: 0,
+    presetId: 'square',
+  });
+  assert.ok(packed.bands.some((b) => b.x > 0), 'ต้องวางกลุ่มข้างกันใช้พื้นที่ด้านขวา');
+  assert.ok(packed.gridW <= 1016 + 1);
+  assert.ok(packed.gridH <= 930 + 1);
+  assert.ok(packed.cardW >= 90, `การ์ดควรใหญ่ขึ้น (ได้ ${packed.cardW}px)`);
 });

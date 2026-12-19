@@ -608,14 +608,16 @@
   }
 
   function drawLabeledBands(ctx, theme, layout, bands, images, fullWidth, pad, startY, showCode, labelH) {
-    let y = startY;
+    const areaW = fullWidth - pad * 2;
+    const offsetX = pad + Math.max(0, Math.round((areaW - layout.gridW) / 2));
     let imgAt = 0;
     layout.bands.forEach((band, idx) => {
-      if (idx > 0) y += band.gap;
       const cards = bands[idx] ? bands[idx].cards : [];
       const pics = images.slice(imgAt, imgAt + cards.length);
       imgAt += cards.length;
-      let rowY = y;
+      const bx = offsetX + (band.x || 0);
+      const bw = band.boxW || band.gridW || areaW;
+      let rowY = startY + (band.y || 0);
       if (band.rowLabelH && band.label) {
         const labelSize = Math.max(12, Math.min(16, band.rowLabelH - 6));
         ctx.fillStyle = theme.text;
@@ -623,15 +625,17 @@
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const midY = rowY + band.rowLabelH / 2 - 1;
-        ctx.fillText(band.label, pad, midY);
-        const textW = ctx.measureText(band.label).width;
-        const lineX = pad + textW + 10;
-        if (lineX < fullWidth - pad - 12) {
+        const labelText = ellipsize(ctx, band.label, bw);
+        ctx.fillText(labelText, bx, midY);
+        const textW = ctx.measureText(labelText).width;
+        const lineX = bx + textW + 8;
+        const lineEnd = bx + bw;
+        if (lineX < lineEnd - 10) {
           ctx.strokeStyle = theme.border;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(lineX, Math.round(midY) + 0.5);
-          ctx.lineTo(fullWidth - pad, Math.round(midY) + 0.5);
+          ctx.lineTo(lineEnd, Math.round(midY) + 0.5);
           ctx.stroke();
         }
         ctx.textBaseline = 'alphabetic';
@@ -640,12 +644,11 @@
       cards.forEach((card, i) => {
         const col = i % band.cols;
         const row = Math.floor(i / band.cols);
-        const x = pad + col * (band.cardW + band.gap);
+        const x = bx + col * (band.cardW + band.gap);
         const yy = rowY + row * (band.cardH + labelH + band.gap);
         paintCard(ctx, theme, pics[i], card, x, yy, band.cardW, band.cardH);
         if (showCode) drawCode(ctx, theme, card.code, x, yy, band.cardW, band.cardH);
       });
-      y += band.gridH;
     });
   }
 
