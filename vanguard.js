@@ -191,6 +191,7 @@
     $('#vg-use-cover').checked = deck.useCover !== false;
     $('#vg-cover-count').value = deck.coverCount || 12;
     $('#vg-cover-count').disabled = deck.useCover === false;
+    $('#vg-cover-count-wrap').classList.toggle('is-disabled', deck.useCover === false);
     $('#vg-per-page').value = ['24', '25', '28', '30'].includes(String(deck.perPage)) ? String(deck.perPage) : '28';
     $('#vg-total-text').value = deck.totalText || '';
     applyModeChrome();
@@ -203,6 +204,7 @@
     $('#vg-bulk-fields').hidden = !bulk;
     $('#vg-download-all').hidden = !bulk;
     $('#vg-preset').disabled = bulk;
+    $('#vg-preset-wrap').classList.toggle('is-disabled', bulk);
     $('#vg-download').textContent = bulk ? 'ดาวน์โหลดหน้านี้' : 'ส่งออกรูป Shopee';
   }
 
@@ -220,6 +222,7 @@
     deck.useCover = $('#vg-use-cover').checked;
     deck.coverCount = Math.floor(Number($('#vg-cover-count').value) || 12);
     $('#vg-cover-count').disabled = !deck.useCover;
+    $('#vg-cover-count-wrap').classList.toggle('is-disabled', !deck.useCover);
     deck.perPage = Math.floor(Number($('#vg-per-page').value) || 28);
     deck.totalText = $('#vg-total-text').value;
   }

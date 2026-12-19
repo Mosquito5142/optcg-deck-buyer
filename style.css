@@ -538,23 +538,104 @@ a.btn { text-decoration: none; }
 }
 
 /* ---------- หน้าปก Vanguard (vanguard.html) ---------- */
-.vg-sort { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
-.vg-sort select { min-height: 32px; }
-.vg-mode { display: flex; gap: 8px; margin-bottom: 12px; }
-.vg-mode .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 700; }
+.vg-panel { padding: 16px; }
+.vg-panel-title { margin: 0 0 12px; font-size: 15px; font-weight: 700; }
+
+/* แถบสลับโหมดแบบ Segmented Control */
+.vg-mode {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  padding: 4px; margin-bottom: 14px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+}
+.vg-mode .btn {
+  min-height: 36px; border: 0; background: transparent; color: var(--muted);
+  font-weight: 600; border-radius: 7px;
+  transition: background .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
+}
+.vg-mode .btn:hover { color: var(--text); }
+.vg-mode .btn[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-text); font-weight: 700;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+/* หัวข้อย่อยภายในกล่อง */
+.vg-subhead {
+  margin: 14px 0 10px; padding-top: 12px; border-top: 1px solid var(--line);
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted);
+}
+
+/* ช่องวางสวิตช์ในกริด 2 คอลัมน์ให้ตรงแนวกับ input/select */
+.vg-field-slot { display: flex; flex-direction: column; gap: 4px; }
+.vg-slot-label { font-size: 12px; color: var(--muted); }
+
+/* สวิตช์เปิด-ปิดแนวนอน (ไม่มีวันซ้อนบรรทัด) */
+.vg-toggle {
+  display: flex !important; flex-direction: row !important; align-items: center !important; gap: 10px;
+  min-height: 36px; padding: 6px 10px; border-radius: 8px; cursor: pointer; user-select: none;
+  background: var(--surface-2); border: 1px solid var(--line);
+  color: var(--text) !important; font-size: 13px !important; font-weight: 500;
+  transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.vg-toggle:hover { border-color: var(--muted); }
+.vg-toggle input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.vg-switch {
+  position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 38%, transparent);
+  transition: background .18s var(--ease);
+}
+.vg-switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+  transition: transform .18s var(--ease);
+}
+.vg-toggle input:checked + .vg-switch { background: var(--accent); }
+.vg-toggle input:checked + .vg-switch::after { transform: translateX(14px); }
+.vg-toggle input:focus-visible + .vg-switch { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vg-toggle-text { flex: 1; min-width: 0; line-height: 1.25; }
+
+/* กล่องย่อยตั้งค่าโหมดขายเหมา */
+.vg-subpanel {
+  margin-top: 14px; padding: 12px;
+  background: color-mix(in srgb, var(--bg) 70%, var(--surface));
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.vg-subpanel-head {
+  grid-column: 1 / -1;
+  font-size: 12px; font-weight: 700; color: var(--text);
+  display: flex; align-items: center; gap: 6px;
+}
+.vg-subpanel-head::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+}
 .vg-bulk-fields {
-  display: grid; grid-template-columns: 140px 180px minmax(0, 1fr); gap: 10px; margin-top: 12px; align-items: end;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end;
 }
-.vg-bulk-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.vg-bulk-fields[hidden] { display: none; }
+.vg-bulk-fields > label:not(.vg-toggle) {
+  display: grid; gap: 4px; font-size: 12px; color: var(--muted);
+}
+.vg-bulk-fields input:not([type="checkbox"]),
+.vg-bulk-fields select { width: 100%; }
 .vg-bulk-fields .span-2 { grid-column: 1 / -1; }
-.vg-bulk-fields .hint { grid-column: 1 / -1; margin: 0; }
-.vg-pages { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-@media (max-width: 720px) {
-  .vg-bulk-fields { grid-template-columns: 1fr 1fr; }
-}
-.vg-pages .btn { min-height: 30px; padding: 0 10px; }
+.vg-bulk-fields .hint { grid-column: 1 / -1; margin: 2px 0 0; line-height: 1.45; }
+
+/* สถานะช่องที่ถูกปิดใช้งาน */
+.is-disabled { opacity: .52; }
+.is-disabled input, .is-disabled select { cursor: not-allowed; }
+
+/* กริดตัวกรองในกล่องค้นหาการ์ด */
 .vg-search { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .vg-search input { width: 100%; }
+.vg-filter-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; align-items: end;
+}
+.vg-filter-grid > label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.vg-filter-grid input:not([type="checkbox"]),
+.vg-filter-grid select { width: 100%; }
+.vg-search-hint { margin: 10px 0 0; }
+
+.vg-pages { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.vg-pages .btn { min-height: 30px; padding: 0 10px; }
 .vg-results {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 8px; max-height: 320px; overflow: auto; margin-top: 10px;
@@ -573,3 +654,7 @@ a.btn { text-decoration: none; }
 .sell-card.is-hero { outline: 2px solid var(--accent); }
 .sell-card.is-gzone { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
 .sell-card .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+@media (max-width: 520px) {
+  .vg-bulk-fields, .vg-filter-grid { grid-template-columns: 1fr; }
+}

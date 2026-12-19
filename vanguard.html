@@ -31,12 +31,13 @@
 
   <main class="sell-workspace">
     <section class="pane sell-editor" id="vg-editor">
-      <div class="sell-section">
+      <div class="sell-section vg-panel">
         <div class="vg-mode" role="tablist" aria-label="โหมดรูปปก">
           <button type="button" id="vg-mode-deck" class="btn" role="tab" aria-pressed="true">โหมดเด็ค</button>
           <button type="button" id="vg-mode-bulk" class="btn" role="tab" aria-pressed="false">โหมดขายเหมา</button>
         </div>
-        <h3>ข้อมูลบนรูปปก Shopee</h3>
+
+        <h3 class="vg-panel-title">ข้อมูลบนรูปปก Shopee</h3>
         <div class="sell-fields">
           <label class="span-2">ชื่อเด็ค
             <input id="vg-title" placeholder="เช่น Eradicator · Vowing Sword" autocomplete="off">
@@ -44,7 +45,7 @@
           <label>ราคา
             <input id="vg-price" placeholder="เช่น 1,290 ฿" autocomplete="off">
           </label>
-          <label>ขนาดรูป
+          <label id="vg-preset-wrap">ขนาดรูป
             <select id="vg-preset">
               <option value="square">Shopee สี่เหลี่ยม (1080×1080) — แนะนำ</option>
               <option value="portrait">แนวตั้ง (1080×1350)</option>
@@ -52,6 +53,13 @@
               <option value="auto">ขยายความสูงอัตโนมัติ (1200×สูงตามการ์ด)</option>
             </select>
           </label>
+          <label class="span-2">ข้อความท้ายรูป
+            <input id="vg-note" autocomplete="off">
+          </label>
+        </div>
+
+        <div class="vg-subhead">การจัดวางและหน้าตา</div>
+        <div class="sell-fields">
           <label>เรียงการ์ดบนรูป
             <select id="vg-sort" aria-label="การเรียงการ์ดบนรูป">
               <option value="grade">ตามเกรด → ชุดที่ออก</option>
@@ -60,15 +68,6 @@
               <option value="input">ตามลำดับที่ใส่</option>
             </select>
           </label>
-          <label>แคลน / เนชัน (ใช้กรองค้นหา)
-            <input id="vg-clan" list="vg-clan-list" placeholder="เช่น Narukami, Keter Sanctuary" autocomplete="off">
-          </label>
-          <label class="span-2">ข้อความท้ายรูป
-            <input id="vg-note" autocomplete="off">
-          </label>
-        </div>
-        <datalist id="vg-clan-list"></datalist>
-        <div class="sell-opts">
           <label>ธีมรูป
             <select id="vg-theme">
               <option value="light">สว่าง (Light) — Shopee</option>
@@ -81,17 +80,24 @@
               <option value="jp">日本語 Deck Log</option>
             </select>
           </label>
-          <label class="sell-check">
-            <input type="checkbox" id="vg-show-code">
-            <span>แสดงรหัสใต้การ์ด</span>
-          </label>
+          <div class="vg-field-slot">
+            <span class="vg-slot-label">ตัวเลือกแสดงผล</span>
+            <label class="vg-toggle">
+              <input type="checkbox" id="vg-show-code">
+              <span class="vg-switch" aria-hidden="true"></span>
+              <span class="vg-toggle-text">แสดงรหัสใต้การ์ด</span>
+            </label>
+          </div>
         </div>
-        <div id="vg-bulk-fields" class="vg-bulk-fields" hidden>
-          <label class="sell-check span-2">
+
+        <div id="vg-bulk-fields" class="vg-bulk-fields vg-subpanel" hidden>
+          <div class="vg-subpanel-head">ตั้งค่าโหมดขายเหมา</div>
+          <label class="vg-toggle span-2">
             <input type="checkbox" id="vg-use-cover" checked>
-            <span>สร้างภาพหน้าปก (รวมใบไฮไลต์หน้า 1)</span>
+            <span class="vg-switch" aria-hidden="true"></span>
+            <span class="vg-toggle-text">สร้างภาพหน้าปก (รวมใบไฮไลต์หน้า 1)</span>
           </label>
-          <label>ใบบนหน้าปก
+          <label id="vg-cover-count-wrap">ใบบนหน้าปก
             <input id="vg-cover-count" type="number" min="8" max="20" value="12" aria-label="จำนวนใบบนหน้าปกไฮไลต์">
           </label>
           <label>แบบต่อแผ่น
@@ -105,11 +111,11 @@
           <label class="span-2">จำนวนรวมบนปก
             <input id="vg-total-text" placeholder="เช่น รวม 1,000+ ใบ หรือ รวม 1,200 ใบ (คละคอมมอน)" autocomplete="off">
           </label>
-          <p class="hint" id="vg-bulk-warn">หน้า 1 เป็นปกไฮไลต์ หน้าถัดไปเป็นรายการเรียง G-Zone → G0 รวมไม่เกิน 9 แผ่น · ปัก Hero เพื่อเลือกใบขึ้นปก</p>
+          <p class="hint" id="vg-bulk-warn">หน้า 1 เป็นปกไฮไลต์ หน้าถัดไปเป็นแผ่นรายการ รวมไม่เกิน 9 แผ่น · ปัก Hero เพื่อเลือกใบขึ้นปก</p>
         </div>
       </div>
 
-      <div class="sell-section">
+      <div class="sell-section vg-panel">
         <div class="sell-sec-head">
           <h3>ค้นหาการ์ด</h3>
         </div>
@@ -117,7 +123,10 @@
           <input id="vg-q" placeholder="ชื่อ หรือรหัสชุด เช่น Vowing, BT10, G-BT01" autocomplete="off" aria-label="คำค้นการ์ด">
           <button type="button" id="vg-search" class="btn primary">ค้นหา</button>
         </div>
-        <div class="sell-opts">
+        <div class="vg-filter-grid">
+          <label>แคลน / เนชัน
+            <input id="vg-clan" list="vg-clan-list" placeholder="เช่น Narukami, Keter Sanctuary" autocomplete="off">
+          </label>
           <label>ยุค
             <select id="vg-search-era">
               <option value="">ทุกยุคที่ขาย (ตัด BT01–BT09)</option>
@@ -138,12 +147,17 @@
               <option value="4">G4 / G Unit</option>
             </select>
           </label>
-          <label class="sell-check">
-            <input type="checkbox" id="vg-special">
-            <span>โชว์ลายพิเศษ (SP/SEC)</span>
-          </label>
+          <div class="vg-field-slot">
+            <span class="vg-slot-label">ความหายาก</span>
+            <label class="vg-toggle">
+              <input type="checkbox" id="vg-special">
+              <span class="vg-switch" aria-hidden="true"></span>
+              <span class="vg-toggle-text">โชว์ลายพิเศษ (SP/SEC)</span>
+            </label>
+          </div>
         </div>
-        <p class="hint" id="vg-search-hint">ค้นจาก Deck Log แล้วคลิกการ์ดเพื่อใส่เด็ค · แคลน/เนชันด้านบนถูกใช้เป็นตัวกรองด้วย</p>
+        <datalist id="vg-clan-list"></datalist>
+        <p class="hint vg-search-hint" id="vg-search-hint">ค้นจาก Deck Log แล้วคลิกการ์ดเพื่อใส่เด็ค</p>
         <div class="vg-results" id="vg-results"></div>
       </div>
 
