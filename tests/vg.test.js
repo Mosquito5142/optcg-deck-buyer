@@ -15,6 +15,7 @@ const {
   formatDeckList,
   importGZone,
   planBulkPages,
+  bulkPageBands,
   planSetPages,
   computeSetLayout,
   BULK_MAX_PAGES,
@@ -634,4 +635,26 @@ test('โหมดแยกตามชุด (planSetPages): 1 ชุด = 1 �
     assert.ok(laid.gridW <= frame.areaW + 1, preset.id);
     if (frame.fixedHeight) assert.ok(laid.gridH <= frame.areaH + 1, `${preset.id}: ${laid.gridH} > ${frame.areaH}`);
   }
+});
+
+test('bulkPageBands: แบ่งหัวข้อแถวในแผ่นขายเหมา รองรับหลายชุดใน 1 รูปทั้งแบบ set, set-grade และ grade', () => {
+  const cards = [
+    bare('BT10/006EN', { grade: 3 }),
+    bare('BT10/034EN', { grade: 1 }),
+    bare('BT11/006EN', { grade: 3 }),
+    bare('BT11/016EN', { grade: 2 }),
+  ];
+  assert.deepEqual(
+    bulkPageBands(cards, 'set').map((b) => [b.label, b.count]),
+    [['BT10', 2], ['BT11', 2]]
+  );
+  assert.deepEqual(
+    bulkPageBands(cards, 'set-grade').map((b) => [b.label, b.count]),
+    [['BT10 · เกรด 3', 1], ['BT10 · เกรด 1', 1], ['BT11 · เกรด 3', 1], ['BT11 · เกรด 2', 1]]
+  );
+  const byGrade = planBulkPages({ cards, perPage: 28, sort: 'grade', includeCover: false }).pages[0].cards;
+  assert.deepEqual(
+    bulkPageBands(byGrade, 'grade').map((b) => [b.label, b.count]),
+    [['เกรด 3', 2], ['เกรด 2', 1], ['เกรด 1', 1]]
+  );
 });

@@ -682,6 +682,49 @@
     return laid;
   }
 
+  function gradeLabelOf(card) {
+    if (isGZone(card)) return 'G-Zone';
+    const g = gradeNumber(card);
+    if (g == null) return 'อื่นๆ';
+    return `เกรด ${g}`;
+  }
+
+  // จัดกลุ่มการ์ดในแผ่นขายเหมาเป็นแถวมีหัวข้อ (ใส่ได้หลายชุดใน 1 รูป)
+  function bulkPageBands(cards, sort) {
+    const mode = sortModeOf(sort);
+    const out = [];
+    (cards || []).filter(Boolean).forEach((card) => {
+      let key;
+      let label;
+      if (mode === 'set-grade') {
+        const set = setHead(card) || 'อื่นๆ';
+        const gl = gradeLabelOf(card);
+        key = `${set}::${gl}`;
+        label = `${set} · ${gl}`;
+      } else if (mode === 'set') {
+        const set = setHead(card) || 'อื่นๆ';
+        key = set;
+        label = set;
+      } else if (mode === 'grade') {
+        const gl = gradeLabelOf(card);
+        key = gl;
+        label = gl;
+      } else {
+        const set = setHead(card) || 'รายการ';
+        key = set;
+        label = set;
+      }
+      const prev = out[out.length - 1];
+      if (prev && prev.id === key) {
+        prev.cards.push(card);
+        prev.count += 1;
+      } else {
+        out.push({ id: key, label, count: 1, cards: [card] });
+      }
+    });
+    return out;
+  }
+
   // หน้า 1 คือปกไฮไลต์ (เลือกปิดได้ด้วย includeCover: false) ที่เหลือคือแผ่นรายการ รวมไม่เกิน 9 แผ่นของ Shopee
   function planBulkPages(options) {
     const opts = options || {};
@@ -1040,6 +1083,7 @@
     ENRICH_LIMIT,
     formatDeckList,
     planBulkPages,
+    bulkPageBands,
     planSetPages,
     computeSetLayout,
     BULK_MAX_PAGES,

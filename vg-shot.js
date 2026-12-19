@@ -558,20 +558,38 @@
     const contentTop = headH;
     const contentH = height - headH - footH;
     const areaW = width - pad * 2;
-    const grid = cards.length ? fitGrid(cards.length, areaW, contentH - 8, gap) : null;
+    const showCode = !!options.showCode;
+    const grouped = kind === 'list' && !!options.grouped;
     const images = await Promise.all(cards.map((card) => loadImage(card.sources)));
-    if (grid) {
-      const originY = contentTop + Math.max(0, Math.round((contentH - grid.gridH) / 2));
-      cards.forEach((card, i) => {
-        const col = i % grid.cols;
-        const row = Math.floor(i / grid.cols);
-        const rowCount = Math.min(grid.cols, cards.length - row * grid.cols);
-        const rowW = rowCount * grid.cardW + gap * Math.max(0, rowCount - 1);
-        const originX = pad + Math.round((areaW - rowW) / 2);
-        const x = originX + col * (grid.cardW + gap);
-        const y = originY + row * (grid.cardH + gap);
-        paintCard(ctx, theme, images[i], card, x, y, grid.cardW, grid.cardH);
+    if (grouped && cards.length) {
+      const bands = Core.bulkPageBands(cards, options.sort);
+      const labelH = showCode ? 16 : 0;
+      const layout = Core.computeSetLayout({
+        bands: bands.map((b) => ({ id: b.id, label: b.label, count: b.count })),
+        areaW,
+        areaH: contentH - 8,
+        fixedHeight: true,
+        gap,
+        labelH,
+        presetId: 'square',
       });
+      const startY = contentTop + Math.max(0, Math.round((contentH - layout.gridH) / 2));
+      drawLabeledBands(ctx, theme, layout, bands, images, width, pad, startY, showCode, labelH);
+    } else {
+      const grid = cards.length ? fitGrid(cards.length, areaW, contentH - 8, gap) : null;
+      if (grid) {
+        const originY = contentTop + Math.max(0, Math.round((contentH - grid.gridH) / 2));
+        cards.forEach((card, i) => {
+          const col = i % grid.cols;
+          const row = Math.floor(i / grid.cols);
+          const rowCount = Math.min(grid.cols, cards.length - row * grid.cols);
+          const rowW = rowCount * grid.cardW + gap * Math.max(0, rowCount - 1);
+          const originX = pad + Math.round((areaW - rowW) / 2);
+          const x = originX + col * (grid.cardW + gap);
+          const y = originY + row * (grid.cardH + gap);
+          paintCard(ctx, theme, images[i], card, x, y, grid.cardW, grid.cardH);
+        });
+      }
     }
 
     if (noteText) {
@@ -587,6 +605,48 @@
 
     canvas.dataset.ready = '1';
     return canvas;
+  }
+
+  function drawLabeledBands(ctx, theme, layout, bands, images, fullWidth, pad, startY, showCode, labelH) {
+    let y = startY;
+    let imgAt = 0;
+    layout.bands.forEach((band, idx) => {
+      if (idx > 0) y += band.gap;
+      const cards = bands[idx] ? bands[idx].cards : [];
+      const pics = images.slice(imgAt, imgAt + cards.length);
+      imgAt += cards.length;
+      let rowY = y;
+      if (band.rowLabelH && band.label) {
+        const labelSize = Math.max(12, Math.min(16, band.rowLabelH - 6));
+        ctx.fillStyle = theme.text;
+        ctx.font = `800 ${labelSize}px ${FONT}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const midY = rowY + band.rowLabelH / 2 - 1;
+        ctx.fillText(band.label, pad, midY);
+        const textW = ctx.measureText(band.label).width;
+        const lineX = pad + textW + 10;
+        if (lineX < fullWidth - pad - 12) {
+          ctx.strokeStyle = theme.border;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(lineX, Math.round(midY) + 0.5);
+          ctx.lineTo(fullWidth - pad, Math.round(midY) + 0.5);
+          ctx.stroke();
+        }
+        ctx.textBaseline = 'alphabetic';
+        rowY += band.rowLabelH;
+      }
+      cards.forEach((card, i) => {
+        const col = i % band.cols;
+        const row = Math.floor(i / band.cols);
+        const x = pad + col * (band.cardW + band.gap);
+        const yy = rowY + row * (band.cardH + labelH + band.gap);
+        paintCard(ctx, theme, pics[i], card, x, yy, band.cardW, band.cardH);
+        if (showCode) drawCode(ctx, theme, card.code, x, yy, band.cardW, band.cardH);
+      });
+      y += band.gridH;
+    });
   }
 
   // รูปแยกตามชุด (1 ชุด = 1 รูป): หัวรูปเป็นชื่อชุด แบ่งแถวตามเกรด (เกรด 0 → เกรด 1 → …)
@@ -671,46 +731,8 @@
 
     const contentTop = frame.headH + (frame.fixedHeight ? 0 : 8);
     const room = frame.fixedHeight ? frame.areaH : layout.gridH;
-    let y = contentTop + (frame.fixedHeight ? Math.max(0, Math.round((room - layout.gridH) / 2)) : 0);
-    let imgAt = 0;
-
-    layout.bands.forEach((band, idx) => {
-      if (idx > 0) y += band.gap;
-      const cards = bands[idx] ? bands[idx].cards : [];
-      const pics = images.slice(imgAt, imgAt + cards.length);
-      imgAt += cards.length;
-      let rowY = y;
-      if (band.rowLabelH && band.label) {
-        const labelSize = Math.max(12, Math.min(16, band.rowLabelH - 6));
-        ctx.fillStyle = theme.text;
-        ctx.font = `800 ${labelSize}px ${FONT}`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        const midY = rowY + band.rowLabelH / 2 - 1;
-        ctx.fillText(band.label, frame.pad, midY);
-        const textW = ctx.measureText(band.label).width;
-        const lineX = frame.pad + textW + 10;
-        if (lineX < frame.width - frame.pad - 12) {
-          ctx.strokeStyle = theme.border;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(lineX, Math.round(midY) + 0.5);
-          ctx.lineTo(frame.width - frame.pad, Math.round(midY) + 0.5);
-          ctx.stroke();
-        }
-        ctx.textBaseline = 'alphabetic';
-        rowY += band.rowLabelH;
-      }
-      cards.forEach((card, i) => {
-        const col = i % band.cols;
-        const row = Math.floor(i / band.cols);
-        const x = frame.pad + col * (band.cardW + band.gap);
-        const yy = rowY + row * (band.cardH + frame.labelH + band.gap);
-        paintCard(ctx, theme, pics[i], card, x, yy, band.cardW, band.cardH);
-        if (showCode) drawCode(ctx, theme, card.code, x, yy, band.cardW, band.cardH);
-      });
-      y += band.gridH;
-    });
+    const startY = contentTop + (frame.fixedHeight ? Math.max(0, Math.round((room - layout.gridH) / 2)) : 0);
+    drawLabeledBands(ctx, theme, layout, bands, images, frame.width, frame.pad, startY, showCode, frame.labelH);
 
     if (noteText) {
       ctx.fillStyle = theme.footBg;

@@ -30,6 +30,7 @@
       sort: 'grade',
       mode: 'deck',
       useCover: true,
+      bulkGrouped: false,
       coverCount: 12,
       perPage: 28,
       totalText: '',
@@ -145,6 +146,9 @@
       price: deck.price,
       note: deck.note,
       theme: deck.theme,
+      showCode: deck.showCode,
+      grouped: !!deck.bulkGrouped,
+      sort: deck.sort,
       eraLabel: eraBadge(deck),
       clan: deck.clan,
       countLabel: plan.countLabel,
@@ -213,6 +217,7 @@
     $('#vg-show-code').checked = !!deck.showCode;
     $('#vg-sort').value = ['set', 'set-grade', 'input'].includes(deck.sort) ? deck.sort : 'grade';
     $('#vg-use-cover').checked = deck.useCover !== false;
+    $('#vg-bulk-grouped').checked = !!deck.bulkGrouped;
     $('#vg-cover-count').value = deck.coverCount || 12;
     $('#vg-cover-count').disabled = deck.useCover === false;
     $('#vg-cover-count-wrap').classList.toggle('is-disabled', deck.useCover === false);
@@ -248,6 +253,7 @@
     deck.showCode = $('#vg-show-code').checked;
     deck.sort = ['set', 'set-grade', 'input'].includes($('#vg-sort').value) ? $('#vg-sort').value : 'grade';
     deck.useCover = $('#vg-use-cover').checked;
+    deck.bulkGrouped = $('#vg-bulk-grouped').checked;
     deck.coverCount = Math.floor(Number($('#vg-cover-count').value) || 12);
     $('#vg-cover-count').disabled = !deck.useCover;
     $('#vg-cover-count-wrap').classList.toggle('is-disabled', !deck.useCover);
@@ -737,6 +743,11 @@
     $('#vg-use-cover').addEventListener('change', () => {
       readInputs();
       pageIndex = 0;
+      save();
+      renderPreview();
+    });
+    $('#vg-bulk-grouped').addEventListener('change', () => {
+      readInputs();
       save();
       renderPreview();
     });
