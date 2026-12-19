@@ -567,15 +567,16 @@
     return `รวม ${qty.toLocaleString('en-US')} ใบ · ${kinds.toLocaleString('en-US')} แบบ`;
   }
 
-  // หน้า 1 คือปกไฮไลต์ ที่เหลือคือแผ่นรายการ รวมไม่เกิน 9 แผ่นของ Shopee
+  // หน้า 1 คือปกไฮไลต์ (เลือกปิดได้ด้วย includeCover: false) ที่เหลือคือแผ่นรายการ รวมไม่เกิน 9 แผ่นของ Shopee
   function planBulkPages(options) {
     const opts = options || {};
     const cards = Array.isArray(opts.cards) ? opts.cards.filter(Boolean) : [];
     const sort = sortModeOf(opts.sort);
+    const includeCover = opts.includeCover !== false;
     const ordered = bulkSequence(cards, sort);
     const requested = clampDensity(opts.perPage);
     let perPage = requested;
-    const maxLists = BULK_MAX_PAGES - 1;
+    const maxLists = includeCover ? BULK_MAX_PAGES - 1 : BULK_MAX_PAGES;
     let warning = '';
     if (ordered.length > perPage * maxLists) {
       perPage = Math.ceil(ordered.length / maxLists);
@@ -583,9 +584,11 @@
     }
     const pages = [];
     if (cards.length) {
-      const coverCards = pickHighlights(cards, opts.coverCount);
-      if (sort !== 'grade') coverCards.sort(compareByMode(sort));
-      pages.push({ kind: 'cover', cards: coverCards, label: 'ไฮไลต์' });
+      if (includeCover) {
+        const coverCards = pickHighlights(cards, opts.coverCount);
+        if (sort !== 'grade') coverCards.sort(compareByMode(sort));
+        pages.push({ kind: 'cover', cards: coverCards, label: 'ไฮไลต์' });
+      }
       for (let index = 0; index < ordered.length; index += perPage) {
         const slice = ordered.slice(index, index + perPage);
         const span = (sort === 'set' || sort === 'set-grade') ? setSpan(slice) : sort === 'input' ? 'ลำดับที่ใส่' : zoneSpan(slice);
@@ -602,7 +605,8 @@
     return {
       pages,
       perPage,
-      coverCount: pages[0] ? pages[0].cards.length : 0,
+      includeCover,
+      coverCount: includeCover && pages[0] ? pages[0].cards.length : 0,
       warning,
       countLabel: custom || catalog,
       catalogLabel: catalog,

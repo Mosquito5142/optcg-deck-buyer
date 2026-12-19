@@ -29,6 +29,7 @@
       lang: 'en',
       sort: 'grade',
       mode: 'deck',
+      useCover: true,
       coverCount: 12,
       perPage: 28,
       totalText: '',
@@ -126,6 +127,7 @@
     const deck = draft();
     return window.VgCore.planBulkPages({
       cards: shotCards(),
+      includeCover: deck.useCover !== false,
       coverCount: deck.coverCount,
       perPage: deck.perPage,
       totalText: deck.totalText,
@@ -138,6 +140,7 @@
     const page = plan.pages[index];
     return {
       kind: page.kind,
+      showPrice: page.kind === 'cover' || index === 0,
       title: deck.title,
       price: deck.price,
       note: deck.note,
@@ -185,7 +188,9 @@
     $('#vg-lang').value = deck.lang === 'jp' ? 'jp' : 'en';
     $('#vg-show-code').checked = !!deck.showCode;
     $('#vg-sort').value = ['set', 'set-grade', 'input'].includes(deck.sort) ? deck.sort : 'grade';
+    $('#vg-use-cover').checked = deck.useCover !== false;
     $('#vg-cover-count').value = deck.coverCount || 12;
+    $('#vg-cover-count').disabled = deck.useCover === false;
     $('#vg-per-page').value = ['24', '25', '28', '30'].includes(String(deck.perPage)) ? String(deck.perPage) : '28';
     $('#vg-total-text').value = deck.totalText || '';
     applyModeChrome();
@@ -212,7 +217,9 @@
     deck.lang = $('#vg-lang').value === 'jp' ? 'jp' : 'en';
     deck.showCode = $('#vg-show-code').checked;
     deck.sort = ['set', 'set-grade', 'input'].includes($('#vg-sort').value) ? $('#vg-sort').value : 'grade';
+    deck.useCover = $('#vg-use-cover').checked;
     deck.coverCount = Math.floor(Number($('#vg-cover-count').value) || 12);
+    $('#vg-cover-count').disabled = !deck.useCover;
     deck.perPage = Math.floor(Number($('#vg-per-page').value) || 28);
     deck.totalText = $('#vg-total-text').value;
   }
@@ -303,7 +310,11 @@
     const plan = deckMode ? bulkPlan() : null;
     const warn = $('#vg-bulk-warn');
     if (deckMode && plan.warning) warn.textContent = plan.warning;
-    else if (deckMode) warn.textContent = 'หน้า 1 เป็นปกไฮไลต์ หน้าถัดไปเป็นรายการเรียง G-Zone → G0 รวมไม่เกิน 9 แผ่น · ปัก Hero เพื่อเลือกใบขึ้นปก';
+    else if (deckMode) {
+      warn.textContent = deck.useCover === false
+        ? 'ไม่สร้างภาพปก — แสดงเฉพาะแผ่นรายการรวมไม่เกิน 9 แผ่น'
+        : 'หน้า 1 เป็นปกไฮไลต์ หน้าถัดไปเป็นแผ่นรายการ รวมไม่เกิน 9 แผ่น · ปัก Hero เพื่อเลือกใบขึ้นปก';
+    }
     renderPageTabs(plan || { pages: [] });
     const canvas = deckMode
       ? await window.VgShot.renderBulkCanvas(bulkOptions(plan, Math.min(pageIndex, plan.pages.length - 1)))
@@ -647,6 +658,12 @@
       save();
       applyModeChrome();
       renderCards();
+      renderPreview();
+    });
+    $('#vg-use-cover').addEventListener('change', () => {
+      readInputs();
+      pageIndex = 0;
+      save();
       renderPreview();
     });
     ['vg-cover-count', 'vg-per-page', 'vg-total-text'].forEach((id) => {

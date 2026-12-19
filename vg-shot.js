@@ -519,19 +519,21 @@
     ctx.fillRect(0, 0, width, 6);
 
     const priceText = String(options.price || '').trim();
+    const showPrice = options.showPrice !== undefined ? !!options.showPrice : kind === 'cover';
     let priceBoxW = 0;
-    if (priceText && kind === 'cover') {
+    if (priceText && showPrice) {
       ctx.font = '800 30px ' + FONT;
       const pw = ctx.measureText(priceText).width + 32;
       const ph = 48;
       const px = width - pad - pw;
+      const py = kind === 'list' ? 18 : 22;
       ctx.fillStyle = theme.priceBg;
-      roundRect(ctx, px, 22, pw, ph, 12);
+      roundRect(ctx, px, py, pw, ph, 12);
       ctx.fill();
       ctx.fillStyle = theme.priceFg;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(priceText, px + 16, 22 + ph / 2 + 1);
+      ctx.fillText(priceText, px + 16, py + ph / 2 + 1);
       ctx.textBaseline = 'alphabetic';
       priceBoxW = pw + 16;
     }
@@ -543,7 +545,7 @@
     ctx.textAlign = 'left';
     ctx.fillText(ellipsize(ctx, title, width - pad * 2 - priceBoxW), pad, kind === 'list' ? 42 : 48);
 
-    const maxRight = width - pad - (kind === 'cover' ? priceBoxW : 0);
+    const maxRight = width - pad - (showPrice ? priceBoxW : 0);
     const countText = String(options.countLabel || '').trim();
     if (countText) {
       ctx.fillStyle = kind === 'cover' ? theme.text : theme.muted;

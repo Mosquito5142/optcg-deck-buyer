@@ -507,6 +507,22 @@ test('เรียงตามเกรดแยก G-Zone และเรีย
   assert.deepEqual(sgPages.pages[1].cards.map((card) => card.code), [
     'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
   ]);
+
+  // ปิดภาพปก (includeCover: false) → มีเฉพาะแผ่นรายการ ใช้โควตา 9 แผ่นเต็ม
+  const noCover = planBulkPages({ cards: setGradeCards, perPage: 28, sort: 'set-grade', includeCover: false });
+  assert.equal(noCover.includeCover, false);
+  assert.equal(noCover.coverCount, 0);
+  assert.equal(noCover.pages.length, 1);
+  assert.equal(noCover.pages[0].kind, 'list');
+  assert.equal(noCover.pages[0].badge, '1/1');
+  assert.deepEqual(noCover.pages[0].cards.map((card) => card.code), [
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+  ]);
+  const full9 = Array.from({ length: 252 }, (_, i) => bare(`G-BT01/${String(i + 1).padStart(3, '0')}EN`));
+  const nineLists = planBulkPages({ cards: full9, perPage: 28, includeCover: false });
+  assert.equal(nineLists.pages.length, BULK_MAX_PAGES);
+  assert.equal(nineLists.perPage, 28);
+  assert.equal(nineLists.warning, '');
 });
 
 test('ดึงการ์ดพร้อมกันไม่เกินเพดาน และ retry จนสำเร็จหรือยอมแพ้', async () => {
