@@ -446,12 +446,183 @@
     return canvas;
   }
 
+  function fitGrid(count, areaW, areaH, gap) {
+    let best = null;
+    for (let cols = 1; cols <= count; cols += 1) {
+      const rows = Math.ceil(count / cols);
+      const cardW = Math.floor((areaW - gap * (cols - 1)) / cols);
+      if (cardW < 56) continue;
+      const cardH = Math.floor(cardW / Core.CARD_RATIO);
+      const gridH = rows * cardH + gap * Math.max(0, rows - 1);
+      if (gridH > areaH + 1) continue;
+      const gridW = cols * cardW + gap * Math.max(0, cols - 1);
+      if (!best || cardW > best.cardW) best = { cols, rows, cardW, cardH, gridW, gridH };
+    }
+    if (best) return best;
+    const cols = Math.max(1, Math.min(count, Math.ceil(Math.sqrt(count))));
+    const rows = Math.ceil(count / cols);
+    const cardW = Math.max(40, Math.floor((areaW - gap * (cols - 1)) / cols));
+    const cardH = Math.max(40, Math.floor((areaH - gap * (rows - 1)) / rows));
+    return {
+      cols,
+      rows,
+      cardW,
+      cardH: Math.min(cardH, Math.floor(cardW / Core.CARD_RATIO)),
+      gridW: areaW,
+      gridH: areaH,
+    };
+  }
+
+  function bulkChip(card) {
+    if (Core.isGZone(card)) return 'GZ';
+    return gradeChip(card);
+  }
+
+  function drawStamp(ctx, text, xRight, y, h, bg, fg) {
+    ctx.font = `800 ${Math.max(14, h - 12)}px ${FONT}`;
+    const w = Math.ceil(ctx.measureText(text).width + 22);
+    const x = xRight - w;
+    ctx.fillStyle = bg;
+    roundRect(ctx, x, y, w, h, 8);
+    ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 11, y + h / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
+    return w;
+  }
+
+  // ปกขายเหมาเป็นสี่เหลี่ยม 1080 เสมอ: หน้าไฮไลต์ หรือแผ่นรายการ
+  async function renderBulkCanvas(options) {
+    const themeName = options.theme === 'dark' ? 'dark' : 'light';
+    const theme = THEMES[themeName];
+    const width = 1080;
+    const height = 1080;
+    const pad = 32;
+    const kind = options.kind === 'list' ? 'list' : 'cover';
+    const cards = options.cards || [];
+    const noteText = String(options.note || '').trim();
+    const footH = noteText ? 56 : 36;
+    const headH = kind === 'list' ? 92 : 146;
+    const gap = kind === 'list' ? 8 : 12;
+
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
+      try {
+        await document.fonts.load(`800 32px ${FONT}`);
+        await document.fonts.ready;
+      } catch (_) { /* ใช้ฟอนต์สำรองได้ */ }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(0, 0, width, 6);
+
+    const priceText = String(options.price || '').trim();
+    let priceBoxW = 0;
+    if (priceText && kind === 'cover') {
+      ctx.font = '800 30px ' + FONT;
+      const pw = ctx.measureText(priceText).width + 32;
+      const ph = 48;
+      const px = width - pad - pw;
+      ctx.fillStyle = theme.priceBg;
+      roundRect(ctx, px, 22, pw, ph, 12);
+      ctx.fill();
+      ctx.fillStyle = theme.priceFg;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(priceText, px + 16, 22 + ph / 2 + 1);
+      ctx.textBaseline = 'alphabetic';
+      priceBoxW = pw + 16;
+    }
+
+    const title = String(options.title || '').trim() || 'ขายเหมา Cardfight!! Vanguard';
+    const titleSize = kind === 'list' ? 26 : 32;
+    ctx.fillStyle = theme.text;
+    ctx.font = `800 ${titleSize}px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(ellipsize(ctx, title, width - pad * 2 - priceBoxW), pad, kind === 'list' ? 42 : 48);
+
+    const badgeY = kind === 'list' ? 54 : 68;
+    const badgeH = 28;
+    const maxRight = width - pad - (kind === 'cover' ? priceBoxW : 0);
+    let cursor = pad;
+    const eraText = String(options.eraLabel || '').trim();
+    const clanText = String(options.clan || '').trim();
+    if (eraText) cursor = drawPill(ctx, eraText, cursor, badgeY, badgeH, theme.eraBg, theme.eraFg, null, maxRight) + 8;
+    if (clanText && cursor < maxRight - 40) {
+      cursor = drawPill(ctx, clanText, cursor, badgeY, badgeH, theme.clanBg, theme.clanFg, theme.clanBorder, maxRight) + 8;
+    }
+    const role = kind === 'cover' ? 'ไฮไลต์' : String(options.zoneLabel || options.label || '').trim();
+    if (role && cursor < maxRight - 40) {
+      cursor = drawPill(ctx, role, cursor, badgeY, badgeH, kind === 'cover' ? theme.priceBg : theme.gzoneBg, kind === 'cover' ? '#fff' : theme.gzoneFg, null, maxRight) + 8;
+    }
+    if (kind === 'cover') {
+      const countText = String(options.countLabel || '').trim();
+      if (countText) {
+        ctx.fillStyle = theme.text;
+        ctx.font = '800 22px ' + FONT;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(ellipsize(ctx, countText, width - pad * 2), pad, 122);
+        ctx.textBaseline = 'alphabetic';
+      }
+    } else if (cursor < maxRight - 24) {
+      const countText = String(options.countLabel || '').trim();
+      ctx.fillStyle = theme.muted;
+      ctx.font = '600 15px ' + FONT;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ellipsize(ctx, countText, maxRight - cursor), cursor, badgeY + badgeH / 2);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    const contentTop = headH;
+    const contentH = height - headH - footH;
+    const areaW = width - pad * 2;
+    const grid = cards.length ? fitGrid(cards.length, areaW, contentH - 8, gap) : null;
+    const images = await Promise.all(cards.map((card) => loadImage(card.sources)));
+    if (grid) {
+      const originY = contentTop + Math.max(0, Math.round((contentH - grid.gridH) / 2));
+      cards.forEach((card, i) => {
+        const col = i % grid.cols;
+        const row = Math.floor(i / grid.cols);
+        const rowCount = Math.min(grid.cols, cards.length - row * grid.cols);
+        const rowW = rowCount * grid.cardW + gap * Math.max(0, rowCount - 1);
+        const originX = pad + Math.round((areaW - rowW) / 2);
+        const x = originX + col * (grid.cardW + gap);
+        const y = originY + row * (grid.cardH + gap);
+        paintCard(ctx, theme, images[i], card, x, y, grid.cardW, grid.cardH, { chip: bulkChip(card) });
+      });
+    }
+
+    ctx.fillStyle = theme.footBg;
+    ctx.fillRect(0, height - footH, width, footH);
+    const badge = String(options.badge || '').trim();
+    const stampW = badge ? drawStamp(ctx, badge, width - pad, height - footH + (footH - 32) / 2, 32, theme.priceBg, '#ffffff') : 0;
+    if (noteText) {
+      ctx.fillStyle = theme.text;
+      ctx.font = '600 18px ' + FONT;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(ellipsize(ctx, noteText, width - pad * 2 - stampW - 16), pad, height - footH / 2);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    canvas.dataset.ready = '1';
+    return canvas;
+  }
+
   async function renderBlob(options, type = 'image/jpeg', quality = 0.92) {
-    const canvas = await renderCanvas(options);
+    const bulk = options && (options.kind === 'cover' || options.kind === 'list');
+    const canvas = bulk ? await renderBulkCanvas(options) : await renderCanvas(options);
     return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   }
 
-  const api = { THEMES, renderCanvas, renderBlob, loadImage };
+  const api = { THEMES, renderCanvas, renderBulkCanvas, renderBlob, loadImage };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VgShot = api;
 })(typeof window !== 'undefined' ? window : globalThis);

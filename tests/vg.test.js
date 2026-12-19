@@ -12,6 +12,10 @@ const {
   parseDeckText,
   contentFrame,
   computeVgLayout,
+  formatDeckList,
+  importGZone,
+  planBulkPages,
+  BULK_MAX_PAGES,
 } = require('../vg-core.js');
 const { handleSearch, handleDeck } = require('../api/_vg.js');
 const { handleImage } = require('../api/_image.js');
@@ -343,4 +347,89 @@ test('พร็อกซีรูป Vanguard อนุญาตเฉพาะ�
   assert.equal(calls.length, 0);
   const lang = await handleImage({ query: { vg: 'fr', file: 'bt10/BT10_001EN.jpg' } }, { fetchImpl });
   assert.equal(lang.status, 400);
+});
+
+function cardOf(code, extra) {
+  return { code, qty: 4, name: code, era: 'g-era', grade: 0, kind: 1, rare: 'C', ...extra };
+}
+
+test('แบ่งหน้าขายเหมาเป็นปกไฮไลต์แล้วเรียง G-Zone → G0 ไม่เกิน 9 แผ่น', () => {
+  const cards = [];
+  for (let i = 1; i <= 10; i += 1) {
+    cards.push(cardOf(`G-BT01/${String(i).padStart(3, '0')}EN`, { grade: 4, kind: 3, rare: i === 1 ? 'RRR' : 'R', gZone: true }));
+  }
+  for (let grade = 3; grade >= 0; grade -= 1) {
+    for (let i = 1; i <= 20; i += 1) {
+      cards.push(cardOf(`G-TD0${grade}/${String(i).padStart(3, '0')}EN`, {
+        grade,
+        kind: grade === 0 && i > 4 ? 2 : 1,
+        trigger: grade === 0 && i > 4,
+        rare: grade === 3 && i === 1 ? 'RRR' : 'C',
+      }));
+    }
+  }
+  const pinned = cards.find((card) => card.code === 'G-TD03/002EN');
+  pinned.hero = true;
+  const plan = planBulkPages({ cards, coverCount: 12, perPage: 28, totalText: 'รวม 1,000+ ใบ' });
+  assert.ok(plan.pages.length >= 2);
+  assert.ok(plan.pages.length <= BULK_MAX_PAGES);
+  assert.equal(plan.pages[0].kind, 'cover');
+  assert.equal(plan.pages[0].badge, `1/${plan.pages.length}`);
+  assert.equal(plan.pages[0].label, 'ไฮไลต์');
+  assert.equal(plan.countLabel, 'รวม 1,000+ ใบ');
+  assert.equal(plan.pages[0].cards[0].code, 'G-TD03/002EN');
+  assert.ok(plan.pages[0].cards.some((card) => card.code === 'G-BT01/001EN'));
+  assert.ok(plan.pages[0].cards.length <= 12);
+  const flat = plan.pages.slice(1).flatMap((page) => page.cards.map((card) => card.code));
+  assert.equal(flat.length, cards.length);
+  assert.deepEqual(flat.slice(0, 10), cards.filter((card) => isGZone(card)).map((card) => card.code));
+  const ranks = flat.map((code) => {
+    const card = cards.find((item) => item.code === code);
+    if (isGZone(card)) return 5;
+    return card.grade;
+  });
+  for (let i = 1; i < ranks.length; i += 1) assert.ok(ranks[i] <= ranks[i - 1], `${flat[i]} after ${flat[i - 1]}`);
+  assert.equal(plan.pages[1].kind, 'list');
+  assert.equal(plan.pages[1].badge, `2/${plan.pages.length}`);
+  assert.match(plan.pages[1].zoneLabel, /G-Zone/);
+  assert.equal(plan.pages[1].cards.length <= 28, true);
+});
+
+test('ขายเหมาที่แน่นเกิน 9 แผ่นจะเพิ่มจำนวนแบบต่อแผ่นและเตือน', () => {
+  const cards = [];
+  for (let i = 1; i <= 300; i += 1) {
+    cards.push(cardOf(`G-BT02/${String(i).padStart(3, '0')}EN`, { grade: i % 4, rare: 'C' }));
+  }
+  const plan = planBulkPages({ cards, coverCount: 16, perPage: 28, totalText: '   ' });
+  assert.equal(plan.pages.length, BULK_MAX_PAGES);
+  assert.ok(plan.perPage > 28);
+  assert.match(plan.warning, /9/);
+  assert.match(plan.countLabel, /300 แบบ/);
+  const listed = plan.pages.slice(1).reduce((sum, page) => sum + page.cards.length, 0);
+  assert.equal(listed, 300);
+});
+
+test('คัดลอกโค้ดลิสต์เป็น 4x CODE และวางกลับเข้า parser ได้', () => {
+  const cards = [
+    { code: 'g-bt12/008en', qty: 4, name: 'Stride' },
+    { code: 'BT10/006EN', qty: 1 },
+  ];
+  const text = formatDeckList(cards);
+  assert.equal(text, '4x G-BT12/008EN\n1x BT10/006EN');
+  const parsed = parseDeckText(text);
+  assert.deepEqual(parsed.items, [
+    { code: 'G-BT12/008EN', qty: 4 },
+    { code: 'BT10/006EN', qty: 1 },
+  ]);
+  assert.equal(formatDeckList([]), '');
+});
+
+test('นำเข้าแยก G-Zone อัตโนมัติจาก G4, G Unit และ G-Guardian', () => {
+  assert.equal(importGZone({ code: 'G-BT01/001EN', grade: 4, era: 'g-era', kind: 1, gZone: false }), true);
+  assert.equal(importGZone({ code: 'G-BT01/009EN', grade: 4, kind: 3 }), true);
+  assert.equal(importGZone({ code: 'G-BT01/S01EN', grade: 4, type: 'G Guardian' }), true);
+  assert.equal(importGZone({ code: 'G-BT01/S02EN', grade: 4, category: 'G-Unit' }), true);
+  assert.equal(importGZone({ code: 'G-TD01/002EN', grade: 3, era: 'g-era', kind: 1 }), false);
+  assert.equal(importGZone({ code: 'DZ-BT17/010EN', grade: 4, era: 'd-standard', kind: 1 }), false);
+  assert.equal(importGZone({ code: 'G-BT01/001EN', grade: 4, era: 'g-era', gZone: false, gLock: true }), false);
 });

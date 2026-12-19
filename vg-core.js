@@ -270,6 +270,142 @@
     return /^\d+(EN)?$/.test(tail);
   }
 
+  // นำเข้าเด็ค: ค่า gZone ที่ยังไม่ล็อก ไม่ถือว่าผู้ใช้ปิดโซน
+  function importGZone(card) {
+    if (!card || typeof card !== 'object') return false;
+    if (card.gLock) return card.gZone === true;
+    const probe = { ...card };
+    if (probe.gZone !== true) delete probe.gZone;
+    return isGZone(probe);
+  }
+
+  function formatDeckList(cards) {
+    return (cards || [])
+      .filter((card) => card && card.code)
+      .map((card) => `${clampQty(card.qty)}x ${normalizeCode(card.code)}`)
+      .join('\n');
+  }
+
+  const BULK_MAX_PAGES = 9;
+  const BULK_COVER_DEFAULT = 12;
+  const BULK_PER_PAGE_DEFAULT = 28;
+
+  function clampCoverCount(value) {
+    const n = Math.floor(Number(value));
+    if (!Number.isFinite(n) || n <= 0) return BULK_COVER_DEFAULT;
+    return Math.max(8, Math.min(20, n));
+  }
+
+  function clampDensity(value) {
+    const n = Math.floor(Number(value));
+    if (!Number.isFinite(n) || n <= 0) return BULK_PER_PAGE_DEFAULT;
+    return Math.max(16, Math.min(60, n));
+  }
+
+  function rarityRank(card) {
+    const rare = String((card && card.rare) || '').toUpperCase();
+    const order = ['SCR', 'SEC', 'SNR', 'SP', 'ORR', 'SVR', 'VR', 'GR', 'RRR', 'OR', 'SR', 'RR', 'R', 'C', 'TD'];
+    for (let i = 0; i < order.length; i += 1) {
+      if (rare.includes(order[i])) return order.length - i;
+    }
+    return 0;
+  }
+
+  function bulkOrder(cards) {
+    const gzone = [];
+    const rest = [];
+    (cards || []).forEach((card) => {
+      if (isGZone(card)) gzone.push(card);
+      else rest.push(card);
+    });
+    gzone.sort(compareMain);
+    rest.sort(compareMain);
+    return gzone.concat(rest);
+  }
+
+  function zoneSpan(cards) {
+    const tags = [];
+    (cards || []).forEach((card) => {
+      const tag = isGZone(card) ? 'G-Zone' : bandOf(card).label;
+      if (tags[tags.length - 1] !== tag) tags.push(tag);
+    });
+    if (!tags.length) return '';
+    if (tags.length === 1) return tags[0];
+    return `${tags[0]} → ${tags[tags.length - 1]}`;
+  }
+
+  // ใบที่ปักมาก่อน แล้วเติม G-Zone → เกรดสูง → แรร์สูง จนครบจำนวนหน้าปก
+  function pickHighlights(cards, coverCount) {
+    const list = (cards || []).filter(Boolean);
+    const target = clampCoverCount(coverCount);
+    const pinned = list.filter((card) => card.hero || card.highlight);
+    const rest = list.filter((card) => !card.hero && !card.highlight);
+    rest.sort((a, b) => {
+      const za = isGZone(a) ? 1 : 0;
+      const zb = isGZone(b) ? 1 : 0;
+      if (za !== zb) return zb - za;
+      const ga = gradeNumber(a);
+      const gb = gradeNumber(b);
+      if ((ga == null ? -1 : ga) !== (gb == null ? -1 : gb)) return (gb == null ? -1 : gb) - (ga == null ? -1 : ga);
+      const ra = rarityRank(a);
+      const rb = rarityRank(b);
+      if (ra !== rb) return rb - ra;
+      return compareCode(a && a.code, b && b.code);
+    });
+    const limit = Math.min(20, Math.max(target, Math.min(pinned.length, 20)));
+    const out = pinned.slice(0, 20);
+    rest.forEach((card) => {
+      if (out.length < limit) out.push(card);
+    });
+    return out.slice(0, limit);
+  }
+
+  function catalogLabel(cards) {
+    const qty = (cards || []).reduce((sum, card) => sum + (Number(card && card.qty) || 0), 0);
+    const kinds = (cards || []).filter(Boolean).length;
+    return `รวม ${qty.toLocaleString('en-US')} ใบ · ${kinds.toLocaleString('en-US')} แบบ`;
+  }
+
+  // หน้า 1 คือปกไฮไลต์ ที่เหลือคือแผ่นรายการ รวมไม่เกิน 9 แผ่นของ Shopee
+  function planBulkPages(options) {
+    const opts = options || {};
+    const cards = Array.isArray(opts.cards) ? opts.cards.filter(Boolean) : [];
+    const ordered = bulkOrder(cards);
+    const requested = clampDensity(opts.perPage);
+    let perPage = requested;
+    const maxLists = BULK_MAX_PAGES - 1;
+    let warning = '';
+    if (ordered.length > perPage * maxLists) {
+      perPage = Math.ceil(ordered.length / maxLists);
+      warning = `รายการ ${ordered.length.toLocaleString('en-US')} แบบเกิน ${BULK_MAX_PAGES} แผ่นของ Shopee จึงเพิ่มเป็น ${perPage} แบบต่อแผ่น`;
+    }
+    const pages = [];
+    if (cards.length) {
+      pages.push({ kind: 'cover', cards: pickHighlights(cards, opts.coverCount), label: 'ไฮไลต์' });
+      for (let index = 0; index < ordered.length; index += perPage) {
+        const slice = ordered.slice(index, index + perPage);
+        const span = zoneSpan(slice);
+        pages.push({ kind: 'list', cards: slice, label: span, zoneLabel: span });
+      }
+    }
+    pages.forEach((page, index) => {
+      page.page = index + 1;
+      page.total = pages.length;
+      page.badge = `${index + 1}/${pages.length}`;
+    });
+    const custom = String(opts.totalText == null ? '' : opts.totalText).trim();
+    const catalog = catalogLabel(cards);
+    return {
+      pages,
+      perPage,
+      coverCount: pages[0] ? pages[0].cards.length : 0,
+      warning,
+      countLabel: custom || catalog,
+      catalogLabel: catalog,
+      totalText: custom,
+    };
+  }
+
   function emptyMain() {
     return { bands: [], gridW: 0, gridH: 0, cardW: 0, cardH: 0, cols: 0, rows: 0 };
   }
@@ -568,6 +704,12 @@
     clampQty,
     contentFrame,
     computeVgLayout,
+    importGZone,
+    formatDeckList,
+    planBulkPages,
+    BULK_MAX_PAGES,
+    BULK_COVER_DEFAULT,
+    BULK_PER_PAGE_DEFAULT,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -21,8 +21,10 @@
     </div>
     <div class="file-actions" style="margin-left:auto">
       <button type="button" id="vg-clear" class="btn ghost">ล้างรายการนี้</button>
+      <button type="button" id="vg-copy-list" class="btn" title="คัดลอกรายการเป็น 4x CODE">คัดลอกโค้ดลิสต์</button>
       <button type="button" id="btn-theme" class="btn ghost" title="สลับธีม" aria-label="สลับธีม">◐</button>
       <button type="button" id="vg-copy" class="btn">คัดลอกรูป</button>
+      <button type="button" id="vg-download-all" class="btn" hidden>ดาวน์โหลดครบทุกหน้า</button>
       <button type="button" id="vg-download" class="btn primary">ส่งออกรูป Shopee</button>
     </div>
   </header>
@@ -30,6 +32,10 @@
   <main class="sell-workspace">
     <section class="pane sell-editor" id="vg-editor">
       <div class="sell-section">
+        <div class="vg-mode" role="tablist" aria-label="โหมดรูปปก">
+          <button type="button" id="vg-mode-deck" class="btn" role="tab" aria-pressed="true">โหมดเด็ค</button>
+          <button type="button" id="vg-mode-bulk" class="btn" role="tab" aria-pressed="false">โหมดขายเหมา</button>
+        </div>
         <h3>ข้อมูลบนรูปปก Shopee</h3>
         <div class="sell-fields">
           <label class="span-2">ชื่อเด็ค
@@ -81,6 +87,23 @@
             <input type="checkbox" id="vg-show-code">
             <span>แสดงรหัสใต้การ์ด</span>
           </label>
+        </div>
+        <div id="vg-bulk-fields" class="vg-bulk-fields" hidden>
+          <label>ใบบนหน้าปก
+            <input id="vg-cover-count" type="number" min="8" max="20" value="12" aria-label="จำนวนใบบนหน้าปกไฮไลต์">
+          </label>
+          <label>แบบต่อแผ่น
+            <select id="vg-per-page" aria-label="จำนวนแบบต่อแผ่นรายการ">
+              <option value="24">24 แบบ — ใหญ่</option>
+              <option value="25">25 แบบ</option>
+              <option value="28" selected>28 แบบ — แนะนำ</option>
+              <option value="30">30 แบบ — แน่น</option>
+            </select>
+          </label>
+          <label class="span-2">จำนวนรวมบนปก
+            <input id="vg-total-text" placeholder="เช่น รวม 1,000+ ใบ หรือ รวม 1,200 ใบ (คละคอมมอน)" autocomplete="off">
+          </label>
+          <p class="hint" id="vg-bulk-warn">หน้า 1 เป็นปกไฮไลต์ หน้าถัดไปเป็นรายการเรียง G-Zone → G0 รวมไม่เกิน 9 แผ่น · ปัก Hero เพื่อเลือกใบขึ้นปก</p>
         </div>
       </div>
 
@@ -152,6 +175,7 @@
         <h2>ตัวอย่างรูปปก <span class="count" id="vg-dim"></span></h2>
         <span class="muted" id="vg-status"></span>
       </div>
+      <div id="vg-pages" class="vg-pages" hidden></div>
       <div class="sell-preview-stage" id="vg-stage">
         <div class="empty"><b>ยังไม่มีการ์ด</b>ค้นหา วางลิสต์ หรือใส่รหัส Deck Log</div>
       </div>
