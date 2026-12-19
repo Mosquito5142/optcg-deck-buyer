@@ -498,7 +498,7 @@
     const kind = options.kind === 'list' ? 'list' : 'cover';
     const cards = options.cards || [];
     const noteText = String(options.note || '').trim();
-    const footH = noteText ? 56 : 36;
+    const footH = noteText ? 56 : 24;
     const headH = kind === 'list' ? 84 : 106;
     const gap = kind === 'list' ? 8 : 12;
 
@@ -574,16 +574,14 @@
       });
     }
 
-    ctx.fillStyle = theme.footBg;
-    ctx.fillRect(0, height - footH, width, footH);
-    const badge = String(options.badge || '').trim();
-    const stampW = badge ? drawStamp(ctx, badge, width - pad, height - footH + (footH - 32) / 2, 32, theme.priceBg, '#ffffff') : 0;
     if (noteText) {
+      ctx.fillStyle = theme.footBg;
+      ctx.fillRect(0, height - footH, width, footH);
       ctx.fillStyle = theme.text;
       ctx.font = '600 18px ' + FONT;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText(ellipsize(ctx, noteText, width - pad * 2 - stampW - 16), pad, height - footH / 2);
+      ctx.fillText(ellipsize(ctx, noteText, width - pad * 2), pad, height - footH / 2);
       ctx.textBaseline = 'alphabetic';
     }
 
@@ -598,7 +596,7 @@
     const theme = THEMES[themeName];
     const showCode = !!options.showCode;
     const noteText = String(options.note || '').trim();
-    const frame = Core.contentFrame(preset, { note: true, showCode });
+    const frame = Core.contentFrame(preset, { note: !!noteText, showCode });
     const bands = Array.isArray(options.bands) ? options.bands.filter((b) => b && b.cards && b.cards.length) : [];
     const layout = Core.computeSetLayout({
       bands: bands.map((b) => ({ id: b.id, label: b.label, grade: b.grade, count: b.cards.length })),
@@ -714,16 +712,14 @@
       y += band.gridH;
     });
 
-    ctx.fillStyle = theme.footBg;
-    ctx.fillRect(0, height - frame.footH, frame.width, frame.footH);
-    const badge = String(options.badge || '').trim();
-    const stampW = badge ? drawStamp(ctx, badge, frame.width - frame.pad, height - frame.footH + (frame.footH - 30) / 2, 30, theme.priceBg, '#ffffff') : 0;
     if (noteText) {
+      ctx.fillStyle = theme.footBg;
+      ctx.fillRect(0, height - frame.footH, frame.width, frame.footH);
       ctx.fillStyle = theme.text;
       ctx.font = `600 ${preset.id === 'landscape' ? 16 : 18}px ${FONT}`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText(ellipsize(ctx, noteText, frame.width - frame.pad * 2 - stampW - 16), frame.pad, height - frame.footH / 2);
+      ctx.fillText(ellipsize(ctx, noteText, frame.width - frame.pad * 2), frame.pad, height - frame.footH / 2);
       ctx.textBaseline = 'alphabetic';
     }
 
