@@ -591,13 +591,155 @@
     return canvas;
   }
 
+  // รูปแยกตามชุด (1 ชุด = 1 รูป): หัวรูปเป็นชื่อชุด แบ่งแถวตามเกรด (เกรด 0 → เกรด 1 → …)
+  async function renderSetCanvas(options) {
+    const preset = Core.PRESETS[options.preset] || Core.PRESETS.square;
+    const themeName = options.theme === 'dark' ? 'dark' : 'light';
+    const theme = THEMES[themeName];
+    const showCode = !!options.showCode;
+    const noteText = String(options.note || '').trim();
+    const frame = Core.contentFrame(preset, { note: true, showCode });
+    const bands = Array.isArray(options.bands) ? options.bands.filter((b) => b && b.cards && b.cards.length) : [];
+    const layout = Core.computeSetLayout({
+      bands: bands.map((b) => ({ id: b.id, label: b.label, grade: b.grade, count: b.cards.length })),
+      areaW: frame.areaW,
+      areaH: frame.areaH,
+      fixedHeight: frame.fixedHeight,
+      gap: frame.gap,
+      labelH: frame.labelH,
+      presetId: preset.id,
+    });
+
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
+      try {
+        await document.fonts.load(`800 32px ${FONT}`);
+        await document.fonts.ready;
+      } catch (_) { /* ใช้ฟอนต์สำรองได้ */ }
+    }
+
+    const height = frame.fixedHeight
+      ? preset.height
+      : Math.max(420, frame.headH + layout.gridH + frame.footH + 20);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = frame.width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, frame.width, height);
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(0, 0, frame.width, 6);
+
+    const priceText = String(options.price || '').trim();
+    let priceBoxW = 0;
+    if (priceText) {
+      const pSize = preset.id === 'landscape' ? 24 : 30;
+      ctx.font = `800 ${pSize}px ${FONT}`;
+      const pw = ctx.measureText(priceText).width + 32;
+      const ph = pSize + 18;
+      const px = frame.width - frame.pad - pw;
+      const py = Math.round((frame.headH - ph) / 2);
+      priceBoxW = pw + 16;
+      ctx.fillStyle = theme.priceBg;
+      roundRect(ctx, px, py, pw, ph, 12);
+      ctx.fill();
+      ctx.fillStyle = theme.priceFg;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(priceText, px + 16, py + ph / 2 + 1);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    const setCode = String(options.setCode || '').trim() || 'SET';
+    const customTitle = String(options.title || '').trim();
+    const heading = customTitle ? `${setCode} · ${customTitle}` : setCode;
+    const titleSize = preset.id === 'landscape' ? 26 : 32;
+    ctx.fillStyle = theme.text;
+    ctx.font = `800 ${titleSize}px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(ellipsize(ctx, heading, frame.width - frame.pad * 2 - priceBoxW), frame.pad, preset.id === 'landscape' ? 38 : 46);
+
+    const countText = String(options.countLabel || '').trim();
+    if (countText) {
+      ctx.fillStyle = theme.muted;
+      ctx.font = `600 ${preset.id === 'landscape' ? 14 : 16}px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ellipsize(ctx, countText, frame.width - frame.pad * 2 - priceBoxW), frame.pad, preset.id === 'landscape' ? 58 : 72);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    const allCards = bands.flatMap((b) => b.cards);
+    const images = await Promise.all(allCards.map((card) => loadImage(card.sources)));
+
+    const contentTop = frame.headH + (frame.fixedHeight ? 0 : 8);
+    const room = frame.fixedHeight ? frame.areaH : layout.gridH;
+    let y = contentTop + (frame.fixedHeight ? Math.max(0, Math.round((room - layout.gridH) / 2)) : 0);
+    let imgAt = 0;
+
+    layout.bands.forEach((band, idx) => {
+      if (idx > 0) y += band.gap;
+      const cards = bands[idx] ? bands[idx].cards : [];
+      const pics = images.slice(imgAt, imgAt + cards.length);
+      imgAt += cards.length;
+      let rowY = y;
+      if (band.rowLabelH && band.label) {
+        const labelSize = Math.max(12, Math.min(16, band.rowLabelH - 6));
+        ctx.fillStyle = theme.text;
+        ctx.font = `800 ${labelSize}px ${FONT}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const midY = rowY + band.rowLabelH / 2 - 1;
+        ctx.fillText(band.label, frame.pad, midY);
+        const textW = ctx.measureText(band.label).width;
+        const lineX = frame.pad + textW + 10;
+        if (lineX < frame.width - frame.pad - 12) {
+          ctx.strokeStyle = theme.border;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(lineX, Math.round(midY) + 0.5);
+          ctx.lineTo(frame.width - frame.pad, Math.round(midY) + 0.5);
+          ctx.stroke();
+        }
+        ctx.textBaseline = 'alphabetic';
+        rowY += band.rowLabelH;
+      }
+      cards.forEach((card, i) => {
+        const col = i % band.cols;
+        const row = Math.floor(i / band.cols);
+        const x = frame.pad + col * (band.cardW + band.gap);
+        const yy = rowY + row * (band.cardH + frame.labelH + band.gap);
+        paintCard(ctx, theme, pics[i], card, x, yy, band.cardW, band.cardH);
+        if (showCode) drawCode(ctx, theme, card.code, x, yy, band.cardW, band.cardH);
+      });
+      y += band.gridH;
+    });
+
+    ctx.fillStyle = theme.footBg;
+    ctx.fillRect(0, height - frame.footH, frame.width, frame.footH);
+    const badge = String(options.badge || '').trim();
+    const stampW = badge ? drawStamp(ctx, badge, frame.width - frame.pad, height - frame.footH + (frame.footH - 30) / 2, 30, theme.priceBg, '#ffffff') : 0;
+    if (noteText) {
+      ctx.fillStyle = theme.text;
+      ctx.font = `600 ${preset.id === 'landscape' ? 16 : 18}px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(ellipsize(ctx, noteText, frame.width - frame.pad * 2 - stampW - 16), frame.pad, height - frame.footH / 2);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    canvas.dataset.ready = '1';
+    return canvas;
+  }
+
   async function renderBlob(options, type = 'image/jpeg', quality = 0.92) {
-    const bulk = options && (options.kind === 'cover' || options.kind === 'list');
-    const canvas = bulk ? await renderBulkCanvas(options) : await renderCanvas(options);
+    let canvas;
+    if (options && options.kind === 'set') canvas = await renderSetCanvas(options);
+    else if (options && (options.kind === 'cover' || options.kind === 'list')) canvas = await renderBulkCanvas(options);
+    else canvas = await renderCanvas(options);
     return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   }
 
-  const api = { THEMES, renderCanvas, renderBulkCanvas, renderBlob, loadImage };
+  const api = { THEMES, renderCanvas, renderBulkCanvas, renderSetCanvas, renderBlob, loadImage };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VgShot = api;
 })(typeof window !== 'undefined' ? window : globalThis);

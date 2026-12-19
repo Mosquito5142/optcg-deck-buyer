@@ -543,7 +543,7 @@ a.btn { text-decoration: none; }
 
 /* แถบสลับโหมดแบบ Segmented Control */
 .vg-mode {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
   padding: 4px; margin-bottom: 14px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
 }

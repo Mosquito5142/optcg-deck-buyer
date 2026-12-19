@@ -586,6 +586,102 @@
     return `รวม ${qty.toLocaleString('en-US')} ใบ · ${kinds.toLocaleString('en-US')} แบบ`;
   }
 
+  // แบ่งการ์ดตามชุดที่ออก (1 ชุด = 1 รูป) และเรียงแถวเกรดภายในชุด: เกรด 0 → เกรด 1 → เกรด 2 → เกรด 3 → เกรด 4
+  function setGradeBands(cards) {
+    const groups = new Map();
+    (cards || []).filter(Boolean).forEach((card) => {
+      const g = gradeNumber(card);
+      let key;
+      let label;
+      let order;
+      if (g == null) {
+        key = 'other';
+        label = 'อื่นๆ';
+        order = 99;
+      } else if (g >= 4) {
+        key = 'g4';
+        label = 'เกรด 4';
+        order = 4;
+      } else if (g <= 0) {
+        key = 'g0';
+        label = 'เกรด 0';
+        order = 0;
+      } else {
+        key = `g${g}`;
+        label = `เกรด ${g}`;
+        order = g;
+      }
+      if (!groups.has(key)) groups.set(key, { id: key, label, grade: g, order, cards: [] });
+      groups.get(key).cards.push(card);
+    });
+    return [...groups.values()]
+      .sort((a, b) => a.order - b.order)
+      .map((band) => {
+        band.cards.sort((a, b) => {
+          const ta = isTrigger(a) ? 1 : 0;
+          const tb = isTrigger(b) ? 1 : 0;
+          if (ta !== tb) return ta - tb;
+          return compareSet(a, b);
+        });
+        return {
+          id: band.id,
+          label: band.label,
+          grade: band.grade,
+          count: band.cards.length,
+          cards: band.cards,
+        };
+      });
+  }
+
+  function planSetPages(options) {
+    const opts = options || {};
+    const cards = Array.isArray(opts.cards) ? opts.cards.filter(Boolean) : [];
+    const bySet = new Map();
+    cards.forEach((card) => {
+      const head = setHead(card) || 'OTHER';
+      if (!bySet.has(head)) bySet.set(head, { setCode: head, sample: card, cards: [] });
+      bySet.get(head).cards.push(card);
+    });
+    const sortedSets = [...bySet.values()].sort((a, b) => compareSetOnly(a.sample, b.sample));
+    const pages = sortedSets.map((entry) => {
+      const bands = setGradeBands(entry.cards);
+      const ordered = bands.flatMap((band) => band.cards);
+      const totalQty = ordered.reduce((sum, card) => sum + (Number(card.qty) || 0), 0);
+      return {
+        kind: 'set',
+        setCode: entry.setCode,
+        label: entry.setCode,
+        bands,
+        cards: ordered,
+        totalQty,
+        cardCount: ordered.length,
+        countLabel: `${totalQty.toLocaleString('en-US')} ใบ · ${ordered.length.toLocaleString('en-US')} แบบ`,
+      };
+    });
+    pages.forEach((page, index) => {
+      page.page = index + 1;
+      page.total = pages.length;
+      page.badge = `${index + 1}/${pages.length}`;
+    });
+    return { pages };
+  }
+
+  function computeSetLayout({
+    bands: bandInput = [],
+    areaW,
+    areaH = 0,
+    fixedHeight = false,
+    gap = 10,
+    labelH = 0,
+    presetId = 'square',
+  } = {}) {
+    const bands = (bandInput || []).filter((band) => band && band.count > 0);
+    const rowLabelH = presetId === 'landscape' ? 20 : 24;
+    if (!bands.length || areaW < 16) return emptyMain();
+    const laid = fitBands(bands, areaW, fixedHeight ? areaH : 0, !!fixedHeight, gap, labelH, rowLabelH, 160);
+    return laid;
+  }
+
   // หน้า 1 คือปกไฮไลต์ (เลือกปิดได้ด้วย includeCover: false) ที่เหลือคือแผ่นรายการ รวมไม่เกิน 9 แผ่นของ Shopee
   function planBulkPages(options) {
     const opts = options || {};
@@ -944,6 +1040,8 @@
     ENRICH_LIMIT,
     formatDeckList,
     planBulkPages,
+    planSetPages,
+    computeSetLayout,
     BULK_MAX_PAGES,
     BULK_COVER_DEFAULT,
     BULK_PER_PAGE_DEFAULT,

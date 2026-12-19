@@ -15,6 +15,8 @@ const {
   formatDeckList,
   importGZone,
   planBulkPages,
+  planSetPages,
+  computeSetLayout,
   BULK_MAX_PAGES,
   arrangeDeck,
   applyEnrich,
@@ -583,4 +585,53 @@ test('เทียบและแปลงรหัสการ์ดข้า�
   assert.equal(sameCardCode('BT10/006EN', 'BT10/006'), true);
   assert.equal(sameCardCode('G-RC01/034EN', 'G-RC01/034EN'), true);
   assert.equal(sameCardCode('BT10/006EN', 'BT10/007EN'), false);
+});
+
+test('โหมดแยกตามชุด (planSetPages): 1 ชุด = 1 รูป เรียงตามชุดที่ออก และแบ่งแถว เกรด 0 → เกรด 1 → … ไม่ล้นกรอบ', () => {
+  const cards = [
+    bare('G-BT02/003EN', { grade: 4, kind: 3, qty: 4 }),
+    bare('G-BT02/046EN', { grade: 0, kind: 2, trigger: true, qty: 4 }),
+    bare('BT10/006EN', { grade: 3, qty: 4 }),
+    bare('BT10/079EN', { grade: 0, qty: 4 }),
+    bare('BT10/088EN', { grade: 0, kind: 2, trigger: true, qty: 4 }),
+    bare('BT10/034EN', { grade: 1, qty: 4 }),
+    bare('BT10/016EN', { grade: 2, qty: 4 }),
+    bare('TD09/001EN', { grade: 3, qty: 4 }),
+  ];
+  const plan = planSetPages({ cards });
+  assert.deepEqual(plan.pages.map((p) => p.setCode), ['BT10', 'TD09', 'G-BT02']);
+  assert.deepEqual(plan.pages.map((p) => p.badge), ['1/3', '2/3', '3/3']);
+
+  const bt10 = plan.pages[0];
+  assert.deepEqual(bt10.bands.map((b) => b.label), ['เกรด 0', 'เกรด 1', 'เกรด 2', 'เกรด 3']);
+  // ในเกรด 0 ใบปกติมาก่อน Trigger
+  assert.deepEqual(bt10.bands[0].cards.map((c) => c.code), ['BT10/079EN', 'BT10/088EN']);
+  assert.equal(bt10.totalQty, 20);
+  assert.equal(bt10.cardCount, 5);
+
+  const gbt02 = plan.pages[2];
+  assert.deepEqual(gbt02.bands.map((b) => b.label), ['เกรด 0', 'เกรด 4']);
+
+  // ชุดใหญ่ 39 ใบ (เหมือน BT16) ต้องจัดลงได้ไม่ล้นทุก preset
+  const bigBands = [
+    { id: 'g0', label: 'เกรด 0', grade: 0, count: 10 },
+    { id: 'g1', label: 'เกรด 1', grade: 1, count: 10 },
+    { id: 'g2', label: 'เกรด 2', grade: 2, count: 10 },
+    { id: 'g3', label: 'เกรด 3', grade: 3, count: 9 },
+  ];
+  for (const preset of PRESET_LIST) {
+    const frame = contentFrame(preset, { note: true, showCode: false });
+    const laid = computeSetLayout({
+      bands: bigBands,
+      areaW: frame.areaW,
+      areaH: frame.areaH,
+      fixedHeight: frame.fixedHeight,
+      gap: frame.gap,
+      labelH: frame.labelH,
+      presetId: preset.id,
+    });
+    assert.ok(laid.bands.length === 4, preset.id);
+    assert.ok(laid.gridW <= frame.areaW + 1, preset.id);
+    if (frame.fixedHeight) assert.ok(laid.gridH <= frame.areaH + 1, `${preset.id}: ${laid.gridH} > ${frame.areaH}`);
+  }
 });

@@ -155,10 +155,32 @@
     };
   }
 
+  function setPlan() {
+    return window.VgCore.planSetPages({ cards: shotCards() });
+  }
+
+  function setOptions(plan, index) {
+    const deck = draft();
+    const page = plan.pages[index];
+    return {
+      kind: 'set',
+      setCode: page.setCode,
+      title: deck.title,
+      price: deck.price,
+      note: deck.note,
+      preset: deck.preset,
+      theme: deck.theme,
+      showCode: deck.showCode,
+      countLabel: page.countLabel,
+      badge: page.badge,
+      bands: page.bands,
+    };
+  }
+
   function renderPageTabs(plan) {
     const el = $('#vg-pages');
-    const deck = draft();
-    if (deck.mode !== 'bulk' || !plan.pages.length) {
+    const mode = draft().mode;
+    if ((mode !== 'bulk' && mode !== 'set') || !plan.pages.length) {
       el.hidden = true;
       el.innerHTML = '';
       return;
@@ -166,8 +188,10 @@
     if (pageIndex >= plan.pages.length) pageIndex = 0;
     el.hidden = false;
     el.innerHTML = plan.pages.map((page, index) => {
-      const name = page.kind === 'cover' ? 'ปก' : 'รายการ';
-      return `<button type="button" class="btn ${index === pageIndex ? 'primary' : 'ghost'}" data-page="${index}">${page.badge} ${name}</button>`;
+      const label = mode === 'set'
+        ? `${esc(page.setCode)} (${page.cardCount})`
+        : `${page.badge} ${page.kind === 'cover' ? 'ปก' : 'รายการ'}`;
+      return `<button type="button" class="btn ${index === pageIndex ? 'primary' : 'ghost'}" data-page="${index}">${label}</button>`;
     }).join('');
   }
 
@@ -198,14 +222,18 @@
   }
 
   function applyModeChrome() {
-    const bulk = draft().mode === 'bulk';
-    $('#vg-mode-deck').setAttribute('aria-pressed', bulk ? 'false' : 'true');
+    const mode = draft().mode;
+    const bulk = mode === 'bulk';
+    const bySet = mode === 'set';
+    $('#vg-mode-deck').setAttribute('aria-pressed', !bulk && !bySet ? 'true' : 'false');
     $('#vg-mode-bulk').setAttribute('aria-pressed', bulk ? 'true' : 'false');
+    $('#vg-mode-set').setAttribute('aria-pressed', bySet ? 'true' : 'false');
     $('#vg-bulk-fields').hidden = !bulk;
-    $('#vg-download-all').hidden = !bulk;
+    $('#vg-download-all').hidden = !bulk && !bySet;
+    $('#vg-download-all').textContent = bySet ? 'ดาวน์โหลดครบทุกชุด' : 'ดาวน์โหลดครบทุกหน้า';
     $('#vg-preset').disabled = bulk;
     $('#vg-preset-wrap').classList.toggle('is-disabled', bulk);
-    $('#vg-download').textContent = bulk ? 'ดาวน์โหลดหน้านี้' : 'ส่งออกรูป Shopee';
+    $('#vg-download').textContent = bySet ? 'ดาวน์โหลดชุดนี้' : bulk ? 'ดาวน์โหลดหน้านี้' : 'ส่งออกรูป Shopee';
   }
 
   function readInputs() {
@@ -309,19 +337,24 @@
       return;
     }
     if (!statusNote) $('#vg-status').textContent = 'กำลังวาดตัวอย่าง…';
-    const deckMode = deck.mode === 'bulk';
-    const plan = deckMode ? bulkPlan() : null;
+    const mode = deck.mode;
+    const plan = mode === 'bulk' ? bulkPlan() : mode === 'set' ? setPlan() : null;
     const warn = $('#vg-bulk-warn');
-    if (deckMode && plan.warning) warn.textContent = plan.warning;
-    else if (deckMode) {
+    if (mode === 'bulk' && plan.warning) warn.textContent = plan.warning;
+    else if (mode === 'bulk') {
       warn.textContent = deck.useCover === false
         ? 'ไม่สร้างภาพปก — แสดงเฉพาะแผ่นรายการรวมไม่เกิน 9 แผ่น'
         : 'หน้า 1 เป็นปกไฮไลต์ หน้าถัดไปเป็นแผ่นรายการ รวมไม่เกิน 9 แผ่น · ปัก Hero เพื่อเลือกใบขึ้นปก';
     }
     renderPageTabs(plan || { pages: [] });
-    const canvas = deckMode
-      ? await window.VgShot.renderBulkCanvas(bulkOptions(plan, Math.min(pageIndex, plan.pages.length - 1)))
-      : await window.VgShot.renderCanvas(buildShotOptions());
+    let canvas;
+    if (mode === 'bulk') {
+      canvas = await window.VgShot.renderBulkCanvas(bulkOptions(plan, Math.min(pageIndex, plan.pages.length - 1)));
+    } else if (mode === 'set') {
+      canvas = await window.VgShot.renderSetCanvas(setOptions(plan, Math.min(pageIndex, plan.pages.length - 1)));
+    } else {
+      canvas = await window.VgShot.renderCanvas(buildShotOptions());
+    }
     if (token !== renderToken) return;
     $('#vg-dim').textContent = `${canvas.width} × ${canvas.height} px`;
     $('#vg-status').textContent = statusNote;
@@ -555,6 +588,12 @@
     return kind === 'cover' ? `vanguard-bulk-${n}-cover.jpg` : `vanguard-bulk-${n}-list.jpg`;
   }
 
+  function setFileName(index, setCode) {
+    const n = String(index + 1).padStart(2, '0');
+    const clean = String(setCode || 'SET').replace(/[\\/:*?"<>|]+/g, '_');
+    return `vanguard-set-${n}-${clean}.jpg`;
+  }
+
   async function downloadImage() {
     const deck = draft();
     if (!deck.items.length) { toast('เพิ่มการ์ดก่อนส่งออกรูป'); return; }
@@ -567,6 +606,14 @@
       toast(`ดาวน์โหลดหน้า ${plan.pages[index].badge} แล้ว`);
       return;
     }
+    if (deck.mode === 'set') {
+      const plan = setPlan();
+      const index = Math.min(pageIndex, plan.pages.length - 1);
+      const blob = await window.VgShot.renderBlob(setOptions(plan, index), 'image/jpeg', 0.92);
+      saveBlob(blob, setFileName(index, plan.pages[index].setCode));
+      toast(`ดาวน์โหลดชุด ${plan.pages[index].setCode} แล้ว`);
+      return;
+    }
     const blob = await window.VgShot.renderBlob(buildShotOptions(), 'image/jpeg', 0.92);
     const base = (deck.title || 'vanguard-cover').trim().replace(/[\\/:*?"<>|]+/g, '_') || 'vanguard-cover';
     saveBlob(blob, `${base}.jpg`);
@@ -575,16 +622,19 @@
 
   async function downloadAllPages() {
     const deck = draft();
-    if (deck.mode !== 'bulk') return;
+    if (deck.mode !== 'bulk' && deck.mode !== 'set') return;
     if (!deck.items.length) { toast('เพิ่มการ์ดก่อนส่งออกรูป'); return; }
-    const plan = bulkPlan();
-    toast(`กำลังโหลด ${plan.pages.length} หน้า…`);
+    const isSet = deck.mode === 'set';
+    const plan = isSet ? setPlan() : bulkPlan();
+    toast(`กำลังโหลด ${plan.pages.length} ${isSet ? 'ชุด' : 'หน้า'}…`);
     for (let index = 0; index < plan.pages.length; index += 1) {
-      const blob = await window.VgShot.renderBlob(bulkOptions(plan, index), 'image/jpeg', 0.92);
-      saveBlob(blob, bulkFileName(index, plan.pages[index].kind));
+      const opts = isSet ? setOptions(plan, index) : bulkOptions(plan, index);
+      const name = isSet ? setFileName(index, plan.pages[index].setCode) : bulkFileName(index, plan.pages[index].kind);
+      const blob = await window.VgShot.renderBlob(opts, 'image/jpeg', 0.92);
+      saveBlob(blob, name);
       await new Promise((resolve) => setTimeout(resolve, 450));
     }
-    toast(`ดาวน์โหลดครบ ${plan.pages.length} หน้าแล้ว`);
+    toast(`ดาวน์โหลดครบ ${plan.pages.length} ${isSet ? 'ชุด' : 'หน้า'}แล้ว`);
   }
 
   async function copyDeckList() {
@@ -611,6 +661,9 @@
     if (deck.mode === 'bulk') {
       const plan = bulkPlan();
       options = bulkOptions(plan, Math.min(pageIndex, plan.pages.length - 1));
+    } else if (deck.mode === 'set') {
+      const plan = setPlan();
+      options = setOptions(plan, Math.min(pageIndex, plan.pages.length - 1));
     }
     const blob = await window.VgShot.renderBlob(options, 'image/png');
     if (navigator.clipboard && window.ClipboardItem) {
@@ -667,6 +720,14 @@
     });
     $('#vg-mode-bulk').addEventListener('click', () => {
       draft().mode = 'bulk';
+      pageIndex = 0;
+      save();
+      applyModeChrome();
+      renderCards();
+      renderPreview();
+    });
+    $('#vg-mode-set').addEventListener('click', () => {
+      draft().mode = 'set';
       pageIndex = 0;
       save();
       applyModeChrome();
