@@ -491,21 +491,31 @@ test('เรียงตามเกรดแยก G-Zone และเรีย
   assert.equal(setPages.pages[1].zoneLabel, 'BT10 → G-BT02');
 
   const setGradeCards = [
-    bare('G-BT01/001EN', { grade: 1 }),
-    bare('G-BT01/002EN', { grade: 3 }),
+    bare('G-BT01/010EN', { grade: 1 }),
+    bare('G-BT01/002EN', { grade: 1 }),
+    bare('G-BT01/005EN', { grade: 3 }),
     bare('BT10/005EN', { grade: 0 }),
     bare('BT10/010EN', { grade: 2 }),
   ];
   const bySetGrade = arrangeDeck(setGradeCards, 'set-grade');
   assert.deepEqual(bySetGrade.main.map((card) => card.code), [
-    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/005EN', 'G-BT01/002EN', 'G-BT01/010EN',
+  ]);
+  // เรียงตามเกรด: ในเกรดเดียวกันเรียงตามชุดที่ออก (BT10 ก่อน G-BT01 ก่อน D-BT01)
+  const sameGrade = [
+    bare('D-BT01/001EN', { grade: 2 }),
+    bare('G-BT01/001EN', { grade: 2 }),
+    bare('BT10/001EN', { grade: 2 }),
+  ];
+  assert.deepEqual(arrangeDeck(sameGrade, 'grade').main.map((card) => card.code), [
+    'BT10/001EN', 'G-BT01/001EN', 'D-BT01/001EN',
   ]);
   const sgPages = planBulkPages({ cards: setGradeCards, perPage: 28, sort: 'set-grade' });
   assert.deepEqual(sgPages.pages[0].cards.map((card) => card.code), [
-    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/005EN', 'G-BT01/002EN', 'G-BT01/010EN',
   ]);
   assert.deepEqual(sgPages.pages[1].cards.map((card) => card.code), [
-    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/005EN', 'G-BT01/002EN', 'G-BT01/010EN',
   ]);
 
   // ปิดภาพปก (includeCover: false) → มีเฉพาะแผ่นรายการ ใช้โควตา 9 แผ่นเต็ม
@@ -516,7 +526,7 @@ test('เรียงตามเกรดแยก G-Zone และเรีย
   assert.equal(noCover.pages[0].kind, 'list');
   assert.equal(noCover.pages[0].badge, '1/1');
   assert.deepEqual(noCover.pages[0].cards.map((card) => card.code), [
-    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/005EN', 'G-BT01/002EN', 'G-BT01/010EN',
   ]);
   const full9 = Array.from({ length: 252 }, (_, i) => bare(`G-BT01/${String(i + 1).padStart(3, '0')}EN`));
   const nineLists = planBulkPages({ cards: full9, perPage: 28, includeCover: false });

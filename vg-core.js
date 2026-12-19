@@ -158,7 +158,7 @@
     return String(a || '').localeCompare(String(b || ''));
   }
 
-  // เด็คหลัก: เกรดมากไปน้อย แล้วค่อย Trigger ของเกรดเดียวกัน
+  // เด็คหลัก: เกรดมากไปน้อย → Trigger ท้ายเกรดเดียวกัน → เรียงตามชุดที่ออกและเลขการ์ด
   function compareMain(a, b) {
     const ga = gradeNumber(a);
     const gb = gradeNumber(b);
@@ -168,7 +168,7 @@
     const ta = isTrigger(a) ? 1 : 0;
     const tb = isTrigger(b) ? 1 : 0;
     if (ta !== tb) return ta - tb;
-    return compareCode(a && a.code, b && b.code);
+    return compareSet(a, b);
   }
 
   function sortMain(cards) {
