@@ -486,8 +486,27 @@ test('เรียงตามเกรดแยก G-Zone และเรีย
     perPage: 28,
     sort: 'set',
   });
+  assert.deepEqual(setPages.pages[0].cards.map((card) => card.code), ['BT10/001EN', 'BT11/002EN', 'G-BT02/001EN']);
   assert.deepEqual(setPages.pages[1].cards.map((card) => card.code), ['BT10/001EN', 'BT11/002EN', 'G-BT02/001EN']);
   assert.equal(setPages.pages[1].zoneLabel, 'BT10 → G-BT02');
+
+  const setGradeCards = [
+    bare('G-BT01/001EN', { grade: 1 }),
+    bare('G-BT01/002EN', { grade: 3 }),
+    bare('BT10/005EN', { grade: 0 }),
+    bare('BT10/010EN', { grade: 2 }),
+  ];
+  const bySetGrade = arrangeDeck(setGradeCards, 'set-grade');
+  assert.deepEqual(bySetGrade.main.map((card) => card.code), [
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+  ]);
+  const sgPages = planBulkPages({ cards: setGradeCards, perPage: 28, sort: 'set-grade' });
+  assert.deepEqual(sgPages.pages[0].cards.map((card) => card.code), [
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+  ]);
+  assert.deepEqual(sgPages.pages[1].cards.map((card) => card.code), [
+    'BT10/010EN', 'BT10/005EN', 'G-BT01/002EN', 'G-BT01/001EN',
+  ]);
 });
 
 test('ดึงการ์ดพร้อมกันไม่เกินเพดาน และ retry จนสำเร็จหรือยอมแพ้', async () => {

@@ -194,7 +194,7 @@
     };
   }
 
-  function compareSet(a, b) {
+  function compareSetOnly(a, b) {
     const left = parseSet(a && a.code);
     const right = parseSet(b && b.code);
     const eraA = eraIdOf(a && a.code);
@@ -210,12 +210,24 @@
     if (rankA !== rankB) return rankA - rankB;
     const setA = left && left.num != null ? left.num : 9999;
     const setB = right && right.num != null ? right.num : 9999;
-    if (setA !== setB) return setA - setB;
+    return setA - setB;
+  }
+
+  function compareSet(a, b) {
+    const setDiff = compareSetOnly(a, b);
+    if (setDiff !== 0) return setDiff;
     const numA = cardNumber(a && a.code);
     const numB = cardNumber(b && b.code);
     if (numA.num !== numB.num) return numA.num - numB.num;
     if (numA.suffix !== numB.suffix) return numA.suffix < numB.suffix ? -1 : 1;
     return compareCode(a && a.code, b && b.code);
+  }
+
+  // เรียงตามชุดที่ออกก่อน แล้วในชุดเดียวกันเรียงตามเกรด (G4 → G3 → G2 → G1 → G0)
+  function compareSetGrade(a, b) {
+    const setDiff = compareSetOnly(a, b);
+    if (setDiff !== 0) return setDiff;
+    return compareMain(a, b);
   }
 
   function compareInput(a, b) {
@@ -228,12 +240,13 @@
   }
 
   function sortModeOf(mode) {
-    if (mode === 'set' || mode === 'input') return mode;
+    if (mode === 'set' || mode === 'set-grade' || mode === 'input') return mode;
     return 'grade';
   }
 
   function compareByMode(mode) {
     if (mode === 'set') return compareSet;
+    if (mode === 'set-grade') return compareSetGrade;
     if (mode === 'input') return compareInput;
     return compareMain;
   }
@@ -570,10 +583,12 @@
     }
     const pages = [];
     if (cards.length) {
-      pages.push({ kind: 'cover', cards: pickHighlights(cards, opts.coverCount), label: 'ไฮไลต์' });
+      const coverCards = pickHighlights(cards, opts.coverCount);
+      if (sort !== 'grade') coverCards.sort(compareByMode(sort));
+      pages.push({ kind: 'cover', cards: coverCards, label: 'ไฮไลต์' });
       for (let index = 0; index < ordered.length; index += perPage) {
         const slice = ordered.slice(index, index + perPage);
-        const span = sort === 'set' ? setSpan(slice) : sort === 'input' ? 'ลำดับที่ใส่' : zoneSpan(slice);
+        const span = (sort === 'set' || sort === 'set-grade') ? setSpan(slice) : sort === 'input' ? 'ลำดับที่ใส่' : zoneSpan(slice);
         pages.push({ kind: 'list', cards: slice, label: span, zoneLabel: span });
       }
     }
@@ -850,7 +865,7 @@
   function contentFrame(preset, { note = false, showCode = false } = {}) {
     const width = preset.width;
     const pad = width >= 1200 ? 28 : 32;
-    const headH = preset.id === 'landscape' ? 92 : 124;
+    const headH = preset.id === 'landscape' ? 78 : 98;
     const footH = note ? (preset.id === 'landscape' ? 44 : 52) : Math.min(pad, 28);
     const labelH = showCode ? 16 : 0;
     const fixedHeight = preset.height > 0;

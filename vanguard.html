@@ -52,17 +52,15 @@
               <option value="auto">ขยายความสูงอัตโนมัติ (1200×สูงตามการ์ด)</option>
             </select>
           </label>
-          <label>ป้ายยุคบนรูป
-            <select id="vg-era">
-              <option value="auto">อัตโนมัติจากใบในเด็ค</option>
-              <option value="break-ride">ภาค 3 · Break Ride</option>
-              <option value="legion">ภาค 4 · Legion</option>
-              <option value="g-era">ภาค 5 · G Era</option>
-              <option value="v-series">ภาค V · V Series</option>
-              <option value="d-standard">ภาค D · Standard</option>
+          <label>เรียงการ์ดบนรูป
+            <select id="vg-sort" aria-label="การเรียงการ์ดบนรูป">
+              <option value="grade">ตามเกรด (G4 → G0)</option>
+              <option value="set">ตามชุดที่ออก</option>
+              <option value="set-grade">ตามชุดที่ออก → เกรด</option>
+              <option value="input">ตามลำดับที่ใส่</option>
             </select>
           </label>
-          <label>แคลน / เนชันบนรูป
+          <label>แคลน / เนชัน (ใช้กรองค้นหา)
             <input id="vg-clan" list="vg-clan-list" placeholder="เช่น Narukami, Keter Sanctuary" autocomplete="off">
           </label>
           <label class="span-2">ข้อความท้ายรูป
@@ -160,13 +158,6 @@
       <div class="sell-section">
         <div class="sell-sec-head">
           <h3>การ์ดในเด็ค <span class="count" id="vg-count"></span></h3>
-          <label class="vg-sort">เรียง
-            <select id="vg-sort" aria-label="การเรียงการ์ด">
-              <option value="grade">ตามเกรด</option>
-              <option value="set">ตามชุดที่ออก</option>
-              <option value="input">ตามลำดับที่ใส่</option>
-            </select>
-          </label>
         </div>
         <form class="add-form" id="vg-add">
           <input id="vg-code" placeholder="รหัส เช่น BT10/001EN" autocomplete="off" aria-label="รหัสการ์ด">

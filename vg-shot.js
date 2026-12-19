@@ -261,7 +261,7 @@
       const row = Math.floor(i / band.cols);
       const x = x0 + col * (band.cardW + band.gap);
       const yy = y + row * (band.cardH + labelH + band.gap);
-      paintCard(ctx, theme, images[i], card, x, yy, band.cardW, band.cardH, { chip: gradeChip(card) });
+      paintCard(ctx, theme, images[i], card, x, yy, band.cardW, band.cardH);
       if (showCode) drawCode(ctx, theme, card.code, x, yy, band.cardW, band.cardH);
     });
   }
@@ -275,7 +275,7 @@
     const showCode = !!options.showCode;
     const noteText = String(options.note || '').trim();
     const frame = Core.contentFrame(preset, { note: !!noteText, showCode });
-    const sort = options.sort === 'set' || options.sort === 'input' ? options.sort : 'grade';
+    const sort = options.sort === 'set' || options.sort === 'set-grade' || options.sort === 'input' ? options.sort : 'grade';
     const grouped = Core.arrangeDeck(cards, sort);
     const bands = sort === 'grade'
       ? Core.mainBands(grouped.main)
@@ -344,21 +344,13 @@
 
     const totalQty = cards.reduce((sum, card) => sum + (Number(card.qty) || 0), 0);
     const countText = cards.length ? `${totalQty} ใบ · ${cards.length} แบบ` : '';
-    const badgeY = preset.id === 'landscape' ? 50 : 62;
-    const badgeH = preset.id === 'landscape' ? 24 : 28;
+    const subY = preset.id === 'landscape' ? 58 : 72;
     const maxRight = frame.width - frame.pad - priceBoxW;
-    let cursor = frame.pad;
-    const eraText = String(options.eraLabel || '').trim();
-    const clanText = String(options.clan || '').trim();
-    if (eraText) cursor = drawPill(ctx, eraText, cursor, badgeY, badgeH, theme.eraBg, theme.eraFg, null, maxRight) + 8;
-    if (clanText && cursor < maxRight - 36) {
-      cursor = drawPill(ctx, clanText, cursor, badgeY, badgeH, theme.clanBg, theme.clanFg, theme.clanBorder, maxRight) + 8;
-    }
-    if (countText && cursor < maxRight - 24) {
+    if (countText) {
       ctx.fillStyle = theme.muted;
       ctx.font = `600 ${preset.id === 'landscape' ? 14 : 16}px ${FONT}`;
       ctx.textBaseline = 'middle';
-      ctx.fillText(ellipsize(ctx, countText, maxRight - cursor), cursor, badgeY + badgeH / 2);
+      ctx.fillText(ellipsize(ctx, countText, maxRight - frame.pad), frame.pad, subY);
       ctx.textBaseline = 'alphabetic';
     }
 
@@ -507,7 +499,7 @@
     const cards = options.cards || [];
     const noteText = String(options.note || '').trim();
     const footH = noteText ? 56 : 36;
-    const headH = kind === 'list' ? 92 : 146;
+    const headH = kind === 'list' ? 84 : 106;
     const gap = kind === 'list' ? 8 : 12;
 
     if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
@@ -551,35 +543,13 @@
     ctx.textAlign = 'left';
     ctx.fillText(ellipsize(ctx, title, width - pad * 2 - priceBoxW), pad, kind === 'list' ? 42 : 48);
 
-    const badgeY = kind === 'list' ? 54 : 68;
-    const badgeH = 28;
     const maxRight = width - pad - (kind === 'cover' ? priceBoxW : 0);
-    let cursor = pad;
-    const eraText = String(options.eraLabel || '').trim();
-    const clanText = String(options.clan || '').trim();
-    if (eraText) cursor = drawPill(ctx, eraText, cursor, badgeY, badgeH, theme.eraBg, theme.eraFg, null, maxRight) + 8;
-    if (clanText && cursor < maxRight - 40) {
-      cursor = drawPill(ctx, clanText, cursor, badgeY, badgeH, theme.clanBg, theme.clanFg, theme.clanBorder, maxRight) + 8;
-    }
-    const role = kind === 'cover' ? 'ไฮไลต์' : String(options.zoneLabel || options.label || '').trim();
-    if (role && cursor < maxRight - 40) {
-      cursor = drawPill(ctx, role, cursor, badgeY, badgeH, kind === 'cover' ? theme.priceBg : theme.gzoneBg, kind === 'cover' ? '#fff' : theme.gzoneFg, null, maxRight) + 8;
-    }
-    if (kind === 'cover') {
-      const countText = String(options.countLabel || '').trim();
-      if (countText) {
-        ctx.fillStyle = theme.text;
-        ctx.font = '800 22px ' + FONT;
-        ctx.textBaseline = 'middle';
-        ctx.fillText(ellipsize(ctx, countText, width - pad * 2), pad, 122);
-        ctx.textBaseline = 'alphabetic';
-      }
-    } else if (cursor < maxRight - 24) {
-      const countText = String(options.countLabel || '').trim();
-      ctx.fillStyle = theme.muted;
-      ctx.font = '600 15px ' + FONT;
+    const countText = String(options.countLabel || '').trim();
+    if (countText) {
+      ctx.fillStyle = kind === 'cover' ? theme.text : theme.muted;
+      ctx.font = (kind === 'cover' ? '800 20px ' : '600 16px ') + FONT;
       ctx.textBaseline = 'middle';
-      ctx.fillText(ellipsize(ctx, countText, maxRight - cursor), cursor, badgeY + badgeH / 2);
+      ctx.fillText(ellipsize(ctx, countText, maxRight - pad), pad, kind === 'cover' ? 78 : 66);
       ctx.textBaseline = 'alphabetic';
     }
 
@@ -598,7 +568,7 @@
         const originX = pad + Math.round((areaW - rowW) / 2);
         const x = originX + col * (grid.cardW + gap);
         const y = originY + row * (grid.cardH + gap);
-        paintCard(ctx, theme, images[i], card, x, y, grid.cardW, grid.cardH, { chip: bulkChip(card) });
+        paintCard(ctx, theme, images[i], card, x, y, grid.cardW, grid.cardH);
       });
     }
 

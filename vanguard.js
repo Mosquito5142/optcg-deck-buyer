@@ -181,11 +181,10 @@
     $('#vg-note').value = deck.note || '';
     $('#vg-preset').value = deck.preset || 'square';
     $('#vg-theme').value = deck.theme === 'dark' ? 'dark' : 'light';
-    $('#vg-era').value = deck.era || 'auto';
     $('#vg-clan').value = deck.clan || '';
     $('#vg-lang').value = deck.lang === 'jp' ? 'jp' : 'en';
     $('#vg-show-code').checked = !!deck.showCode;
-    $('#vg-sort').value = deck.sort === 'set' || deck.sort === 'input' ? deck.sort : 'grade';
+    $('#vg-sort').value = ['set', 'set-grade', 'input'].includes(deck.sort) ? deck.sort : 'grade';
     $('#vg-cover-count').value = deck.coverCount || 12;
     $('#vg-per-page').value = ['24', '25', '28', '30'].includes(String(deck.perPage)) ? String(deck.perPage) : '28';
     $('#vg-total-text').value = deck.totalText || '';
@@ -209,11 +208,10 @@
     deck.note = $('#vg-note').value;
     deck.preset = $('#vg-preset').value;
     deck.theme = $('#vg-theme').value === 'dark' ? 'dark' : 'light';
-    deck.era = $('#vg-era').value || 'auto';
     deck.clan = $('#vg-clan').value.trim();
     deck.lang = $('#vg-lang').value === 'jp' ? 'jp' : 'en';
     deck.showCode = $('#vg-show-code').checked;
-    deck.sort = ['set', 'input'].includes($('#vg-sort').value) ? $('#vg-sort').value : 'grade';
+    deck.sort = ['set', 'set-grade', 'input'].includes($('#vg-sort').value) ? $('#vg-sort').value : 'grade';
     deck.coverCount = Math.floor(Number($('#vg-cover-count').value) || 12);
     deck.perPage = Math.floor(Number($('#vg-per-page').value) || 28);
     deck.totalText = $('#vg-total-text').value;
@@ -264,8 +262,8 @@
       el.innerHTML = '<div class="empty"><b>ยังไม่มีการ์ด</b>ค้นหา วางลิสต์ หรือนำเข้ารหัส Deck Log</div>';
       return;
     }
-    if (deck.sort === 'set') {
-      const flat = window.VgCore.orderedCards(deck.items, 'set');
+    if (deck.sort === 'set' || deck.sort === 'set-grade') {
+      const flat = window.VgCore.orderedCards(deck.items, deck.sort);
       el.innerHTML = flat.map((card) => cardRow(card, window.VgCore.isGZone(card) ? 'gzone' : (card.hero ? 'hero' : 'main'))).join('');
       return;
     }
@@ -664,7 +662,7 @@
     $('#vg-download-all').addEventListener('click', downloadAllPages);
     $('#vg-copy-list').addEventListener('click', copyDeckList);
 
-    ['vg-title', 'vg-price', 'vg-note', 'vg-preset', 'vg-theme', 'vg-era', 'vg-clan', 'vg-lang'].forEach((id) => {
+    ['vg-title', 'vg-price', 'vg-note', 'vg-preset', 'vg-theme', 'vg-clan', 'vg-lang'].forEach((id) => {
       $('#' + id).addEventListener('input', () => { readInputs(); save(); renderPicker(); schedulePreview(); });
       $('#' + id).addEventListener('change', () => { readInputs(); save(); renderPicker(); schedulePreview(); });
     });
