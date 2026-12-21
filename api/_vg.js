@@ -9,6 +9,7 @@ const {
   isGZone,
   isTrigger,
   normalizeCode,
+  codeMatchRank,
   regulationForEra,
   clampQty,
 } = require('../vg-core.js');
@@ -146,7 +147,8 @@ async function handleSearch(req, { fetchImpl = fetch } = {}) {
   const grade = String(query.grade || '').trim();
   const page = Math.max(1, Math.min(20, Math.floor(Number(query.page) || 1)));
   const special = query.special === '1' || query.special === 'true';
-  const param = baseParam(text, looksLikeCode(text) ? 'no' : 'name');
+  const exact = looksLikeCode(text) ? normalizeCode(text) : '';
+  const param = baseParam(text, exact ? 'no' : 'name');
   const regulation = regulationForEra(era);
   if (regulation) param.deck_param1 = regulation;
   if (clan) {
@@ -173,7 +175,16 @@ async function handleSearch(req, { fetchImpl = fetch } = {}) {
       }
       lists.forEach((list) => raws.push(...list));
       cards = filterCards(raws, lang, era, grade, special);
+      // รหัส FC01/003 ห้ามไปติด G-FC01/003 ที่คำค้นเป็นแค่ส่วนท้าย
+      if (exact) {
+        cards = cards
+          .map((card) => ({ card, rank: codeMatchRank(card.code, exact) }))
+          .filter((row) => row.rank >= 0)
+          .sort((a, b) => a.rank - b.rank)
+          .map((row) => row.card);
+      }
       const full = lists.some((list) => list.length >= 20);
+      if (exact && cards.length) break;
       if (!full || cards.length >= 24 || current === lastPage) break;
     }
   } catch (_) {

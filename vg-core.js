@@ -85,11 +85,32 @@
       if (num >= 14 && num <= 17) return 'legion';
       return null;
     }
+    // Fighter's Collection: FC01 ปี 2013 เป็น Break Ride, FC02 ปี 2014 เป็น Legion
+    // คนละชุดกับ G-FC01 / G-FC02 ซึ่งพรีฟิกซ์เป็น G-FC
+    if (prefix === 'FC') {
+      if (num === 1) return 'break-ride';
+      if (num === 2) return 'legion';
+      return null;
+    }
     // G-BT / G-CB / G-EB / G-TD / G-FC / G-LD / G-CHB / G-TCB และชุด G อื่น ๆ
     if (prefix.indexOf('G-') === 0) return 'g-era';
     if (prefix.indexOf('V-') === 0) return 'v-series';
     if (prefix.indexOf('DZ-') === 0 || prefix.indexOf('D-') === 0) return 'd-standard';
     return null;
+  }
+
+  // 0 = รหัสตรงเป๊ะ, 1–2 = คู่ภาษา EN, -1 = คนละใบ (เช่น G-FC01 ไม่ตรง FC01)
+  function codeMatchRank(cardCode, query) {
+    const code = normalizeCode(cardCode);
+    const want = normalizeCode(query);
+    if (!code || !want) return -1;
+    if (want.includes('/')) {
+      if (code === want) return 0;
+      if (!want.endsWith('EN') && code === `${want}EN`) return 1;
+      if (want.endsWith('EN') && code === want.slice(0, -2)) return 2;
+      return -1;
+    }
+    return code.split('/')[0] === want ? 0 : -1;
   }
 
   function eraOf(code) {
@@ -197,8 +218,8 @@
   const ERA_RANK = { 'break-ride': 0, legion: 1, 'g-era': 2, 'v-series': 3, 'd-standard': 4 };
   // ลำดับตระกูลชุดในแต่ละยุค ตามที่ออกจริง ไม่ใช่เรียงชื่ออักษร
   const SET_FAMILY = {
-    'break-ride': ['BT', 'TD', 'EB'],
-    legion: ['BT', 'TD', 'EB'],
+    'break-ride': ['BT', 'TD', 'EB', 'FC'],
+    legion: ['BT', 'TD', 'EB', 'FC'],
     'g-era': ['G-TD', 'G-BT', 'G-CB', 'G-EB', 'G-FC', 'G-RC', 'G-CHB', 'G-TCB', 'G-LD'],
     'v-series': ['V-TD', 'V-BT', 'V-EB', 'V-SS', 'V-PR'],
     'd-standard': ['D-TD', 'D-BT', 'D-SS', 'D-VS', 'D-LBT', 'DZ-TD', 'DZ-BT', 'DZ-SS', 'DZ-LBT'],
@@ -1178,6 +1199,7 @@
     stripLangSuffix,
     queryCodeForLang,
     sameCardCode,
+    codeMatchRank,
     parseSet,
     eraOf,
     eraLabel,

@@ -13,6 +13,7 @@ const {
   contentFrame,
   computeVgLayout,
   formatDeckList,
+  codeMatchRank,
   importGZone,
   planBulkPages,
   bulkPageBands,
@@ -94,7 +95,13 @@ test('ยุคการ์ด: ตัด BT01–BT09 และรับ BT10–
   for (let n = 1; n <= 5; n += 1) assert.equal(eraOf(`EB0${n}/001`), null, `EB0${n}`);
   assert.equal(eraOf('TD07/001EN'), null);
   assert.equal(eraOf('BT18/001EN'), null);
-  assert.equal(eraOf('FC02/S05EN'), null);
+  assert.equal(eraOf('FC03/001'), null);
+  assert.equal(eraOf('FC01/003').id, 'break-ride');
+  assert.equal(eraOf('FC01/S05EN').id, 'break-ride');
+  assert.equal(eraOf('FC02/002EN').id, 'legion');
+  assert.equal(eraOf('FC02/S05EN').id, 'legion');
+  assert.equal(eraOf('G-FC01/003').id, 'g-era');
+  assert.equal(eraOf('G-FC02/002EN').id, 'g-era');
 
   for (let n = 10; n <= 15; n += 1) assert.equal(eraOf(`BT${n}/001EN`).id, 'break-ride');
   assert.equal(eraOf('BT16/001EN').id, 'legion');
@@ -679,4 +686,76 @@ test('bulkPageBands: แบ่งหัวข้อแถวในแผ่น�
   assert.ok(packed.gridW <= 1016 + 1);
   assert.ok(packed.gridH <= 930 + 1);
   assert.ok(packed.cardW >= 90, `การ์ดควรใหญ่ขึ้น (ได้ ${packed.cardW}px)`);
+});
+
+test('FC01 อยู่ Break Ride, FC02 อยู่ Legion และไม่ปนกับ G-FC', () => {
+  const parsed = parseDeckText('4x FC01/003\nFC02/002EN x2\nG-FC01/003 x1\nG-FC02/002EN');
+  assert.deepEqual(parsed.items, [
+    { code: 'FC01/003', qty: 4 },
+    { code: 'FC02/002EN', qty: 2 },
+    { code: 'G-FC01/003', qty: 1 },
+    { code: 'G-FC02/002EN', qty: 1 },
+  ]);
+  assert.equal(eraOf('FC01/003').id, 'break-ride');
+  assert.equal(eraOf('FC02/002EN').id, 'legion');
+  assert.equal(codeMatchRank('FC01/003', 'FC01/003'), 0);
+  assert.equal(codeMatchRank('FC01/003EN', 'FC01/003'), 1);
+  assert.equal(codeMatchRank('G-FC01/003', 'FC01/003'), -1);
+  assert.equal(codeMatchRank('G-FC02/002EN', 'FC02/002EN'), -1);
+  assert.equal(codeMatchRank('FC02/002EN', 'FC02/002EN'), 0);
+  assert.equal(codeMatchRank('G-FC01/001', 'FC01'), -1);
+  assert.equal(codeMatchRank('FC01/012', 'FC01'), 0);
+
+  const arranged = arrangeDeck([
+    bare('G-FC02/001EN'),
+    bare('G-FC01/003'),
+    bare('FC02/002EN'),
+    bare('FC01/010'),
+    bare('FC01/002'),
+    bare('BT16/001EN'),
+    bare('EB10/001'),
+    bare('BT15/001EN'),
+  ], 'set');
+  assert.deepEqual(arranged.main.map((card) => card.code), [
+    'BT15/001EN', 'EB10/001', 'FC01/002', 'FC01/010', 'BT16/001EN', 'FC02/002EN', 'G-FC01/003', 'G-FC02/001EN',
+  ]);
+});
+
+test('ค้นรหัส FC01/003 ไม่หยิบ G-FC01 แม้หน้าแรกจะมีแต่ชุด G', async () => {
+  const pages = [];
+  const fetchImpl = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    pages.push(body.page);
+    if (body.page === 1) {
+      return jsonResponse(Array.from({ length: 20 }, (_, i) => ({
+        card_number: `G-FC01/${String(i + 1).padStart(3, '0')}`,
+        name: 'G reprint',
+        card_kind: 1,
+        img: 'gfc01/gfc01_003.jpg',
+        g_param: { g0: '3' },
+      })));
+    }
+    return jsonResponse([{
+      card_number: 'FC01/003',
+      name: 'Eradicator, Electric Shaper Dragon',
+      card_kind: 1,
+      img: 'fc01/fc01_003.png',
+      g_param: { g0: '3' },
+    }]);
+  };
+  const out = await handleSearch({ query: { q: 'FC01/003', lang: 'jp' } }, { fetchImpl });
+  assert.equal(out.status, 200);
+  assert.deepEqual(out.body.cards.map((card) => card.code), ['FC01/003']);
+  assert.equal(out.body.cards[0].era, 'break-ride');
+  assert.ok(pages.includes(2));
+
+  const both = await handleSearch({
+    query: { q: 'FC02/002EN', lang: 'en' },
+  }, {
+    fetchImpl: async () => jsonResponse([
+      { card_number: 'G-FC02/002EN', name: 'Wrong', card_kind: 1, img: 'gfc02/x.jpg', g_param: { g0: '3' } },
+      { card_number: 'FC02/002EN', name: 'Brawler, Shotgun Blow Dragon', card_kind: 1, img: 'fc02/FC02_002EN.jpg', g_param: { g0: '3' } },
+    ]),
+  });
+  assert.deepEqual(both.body.cards.map((card) => [card.code, card.era]), [['FC02/002EN', 'legion']]);
 });
